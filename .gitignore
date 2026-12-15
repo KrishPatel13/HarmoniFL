@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# Never commit patient-level data (PhysioNet DUA). Generated data and runs live here.
+data/
+runs/
+*.duckdb
+*.duckdb.wal
+*.parquet
+*.csv
+*.csv.gz
+*.ndjson
+*.ndjson.gz
+!harmonifl/mappings/*.csv

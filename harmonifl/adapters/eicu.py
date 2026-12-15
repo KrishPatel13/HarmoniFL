@@ -1,0 +1,168 @@
+"""eICU-CRD schema -> OMOP CDM 5.4 subset, for one hospital node.
+
+Works on the synthetic fixture, the open eICU demo and (locally only) credentialed eICU-CRD.
+Design decisions worth explaining in the report:
+- eICU has no calendar dates, only minute offsets from ICU admission. Each hospital stay is
+  anchored at Jan 1 of its discharge year plus a deterministic shift; offsets are applied on top.
+- Vital-sign columns carry implicit units (bpm, %, Celsius, mmHg). A site that silently records
+  Fahrenheit cannot be caught by unit checks, only by plausibility checks in the DQ gate.
+- Unmapped lab names are kept with concept_id 0 so mapping coverage can be measured.
+"""
+from __future__ import annotations
+
+import hashlib
+
+import numpy as np
+import pandas as pd
+
+from .. import vocab as V
+from ..omop import person_id
+
+VITAL_PERIODIC = ["heartrate", "respiration", "sao2", "temperature", "systemicsystolic",
+                  "systemicdiastolic", "systemicmean"]
+VITAL_APERIODIC = ["noninvasivesystolic", "noninvasivediastolic", "noninvasivemean"]
+IMPLICIT_VITAL_UNITS = {"heart_rate": "/min", "resp_rate": "/min", "spo2": "%", "temperature": "Cel",
+                        "sbp": "mm[Hg]", "dbp": "mm[Hg]", "mbp": "mm[Hg]"}
+GENDER = {"Male": V.STANDARD["gender_male"][0], "Female": V.STANDARD["gender_female"][0]}
+# eICU's usual unit per lab, assumed only when labmeasurenamesystem is empty. The original (empty)
+# unit_source_value is kept, and plausibility checks in the DQ gate catch a wrong assumption.
+EICU_DEFAULT_LAB_UNITS = {"creatinine": "mg/dL", "BUN": "mg/dL", "sodium": "mmol/L", "potassium": "mmol/L",
+                          "glucose": "mg/dL", "WBC x 1000": "K/mcL", "Hgb": "g/dL", "Hct": "%",
+                          "platelets x 1000": "K/mcL", "bicarbonate": "mmol/L", "lactate": "mmol/L"}
+OMOP_TYPE_EHR = V.STANDARD["type_ehr"][0]
+
+
+def stay_times(patient: pd.DataFrame) -> pd.DataFrame:
+    """Absolute admission/discharge times for each ICU stay (shared with the FHIR renderer).
+
+    Assumption (unverified for real eICU): a patient's hospital stays are chronological in
+    (discharge year, patienthealthsystemstayid). Stays are placed 120 days apart after a
+    per-patient shift, so readmissions never precede earlier admissions.
+    """
+    hss = patient.patienthealthsystemstayid.astype(int)
+    year_int = patient.hospitaldischargeyear.fillna(2014).astype(int)
+    rank = (year_int * 10**10 + hss).groupby(patient.uniquepid).rank(method="dense").astype(int) - 1
+    shift = patient.uniquepid.map(lambda u: int(hashlib.md5(str(u).encode()).hexdigest()[:6], 16) % 120) + 120 * rank
+    hosp_admit = pd.to_datetime(year_int.astype(str) + "-01-01") + pd.to_timedelta(shift, unit="D")
+    unit_admit = hosp_admit - pd.to_timedelta(patient.hospitaladmitoffset, unit="min")
+    return pd.DataFrame({
+        "patientunitstayid": patient.patientunitstayid.values,
+        "person_id": patient.uniquepid.map(person_id).values,
+        "hss": hss.values,
+        "hosp_admit": hosp_admit.values,
+        "hosp_discharge": (unit_admit + pd.to_timedelta(patient.hospitaldischargeoffset, unit="min")).values,
+        "unit_admit": unit_admit.values,
+        "unit_discharge": (unit_admit + pd.to_timedelta(patient.unitdischargeoffset, unit="min")).values,
+    })
+
+
+def _age_years(age: pd.Series) -> pd.Series:
+    return pd.to_numeric(age.astype(str).str.replace("> 89", "90", regex=False), errors="coerce")
+
+
+def normalize_values(keys: pd.Series, values: pd.Series, units: pd.Series) -> tuple[pd.Series, pd.Series]:
+    """Vectorised unit normalisation. Unknown units keep the raw value and get no canonical unit."""
+    out_val = values.astype(float).copy()
+    out_unit = pd.Series(None, index=values.index, dtype=object)
+    frame = pd.DataFrame({"k": keys, "u": units.fillna("")})
+    for (key, unit), idx in frame.groupby(["k", "u"]).groups.items():
+        v, ucum = V.normalize(key, values.loc[idx].astype(float), unit)
+        if ucum is not None:
+            out_val.loc[idx] = v
+            out_unit.loc[idx] = ucum
+    return out_val, out_unit
+
+
+def to_omop(tables: dict[str, pd.DataFrame], vocab: V.Vocabulary, stcm: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    patient = tables["patient"].copy()
+    age = _age_years(patient.age)
+    patient = patient[age.notna()]  # year_of_birth is required by the CDM
+    age = age[age.notna()]
+    times = stay_times(patient)
+    hospital = tables["hospital"].iloc[0]
+
+    first = patient.assign(person_id=times.person_id.values).drop_duplicates("uniquepid")
+    person = pd.DataFrame({
+        "person_id": first.person_id,
+        "gender_concept_id": first.gender.map(GENDER).fillna(0).astype(int),
+        "year_of_birth": (first.hospitaldischargeyear.fillna(2014).astype(int) - age.loc[first.index]).astype(int),
+        "race_concept_id": 0, "ethnicity_concept_id": 0,  # eICU ethnicity strings are not mapped (yet)
+        "care_site_id": int(hospital.hospitalid),
+        "person_source_value": first.uniquepid, "gender_source_value": first.gender,
+        "race_source_value": first.ethnicity,
+    })
+
+    hs = times.assign(loc=patient.hospitaldischargelocation.values,
+                      status=patient.hospitaldischargestatus.values).drop_duplicates("hss")
+    visit = pd.DataFrame({
+        "visit_occurrence_id": hs.hss, "person_id": hs.person_id,
+        "visit_concept_id": V.STANDARD["visit_inpatient"][0],
+        "visit_start_date": hs.hosp_admit.dt.date, "visit_start_datetime": hs.hosp_admit,
+        "visit_end_date": hs.hosp_discharge.dt.date, "visit_end_datetime": hs.hosp_discharge,
+        "visit_type_concept_id": OMOP_TYPE_EHR, "care_site_id": int(hospital.hospitalid),
+        "visit_source_value": hs.hss.astype(str),
+        "discharged_to_source_value": hs["loc"].where(hs["loc"].notna() & (hs["loc"] != ""), None),
+    })
+    detail = pd.DataFrame({
+        "visit_detail_id": times.patientunitstayid, "person_id": times.person_id,
+        "visit_detail_concept_id": V.STANDARD["visit_icu"][0],
+        "visit_detail_start_date": times.unit_admit.dt.date, "visit_detail_start_datetime": times.unit_admit,
+        "visit_detail_end_date": times.unit_discharge.dt.date, "visit_detail_end_datetime": times.unit_discharge,
+        "visit_detail_type_concept_id": OMOP_TYPE_EHR, "care_site_id": int(hospital.hospitalid),
+        "visit_detail_source_value": times.patientunitstayid.astype(str), "visit_occurrence_id": times.hss,
+    })
+    dead = hs[hs.status == "Expired"].drop_duplicates("person_id")
+    death = pd.DataFrame({"person_id": dead.person_id, "death_date": dead.hosp_discharge.dt.date,
+                          "death_datetime": dead.hosp_discharge, "death_type_concept_id": OMOP_TYPE_EHR})
+
+    measurement = pd.concat([_labs(tables["lab"], times, stcm), _vitals(tables, times, stcm)], ignore_index=True)
+    measurement["measurement_concept_id"] = measurement.key.map(
+        lambda k: vocab.measure_id(k) if isinstance(k, str) else 0).astype(int)
+    measurement["unit_concept_id"] = measurement.ucum.map(
+        lambda u: vocab.unit_id(u) if isinstance(u, str) else 0).astype(int)
+    measurement.insert(0, "measurement_id", np.arange(len(measurement)) + 1)
+    measurement["measurement_date"] = measurement.measurement_datetime.dt.date
+    measurement["measurement_type_concept_id"] = OMOP_TYPE_EHR
+    measurement = measurement.drop(columns=["key", "ucum"])
+
+    care_site = pd.DataFrame({"care_site_id": [int(hospital.hospitalid)],
+                              "care_site_name": [f"hospital {int(hospital.hospitalid)}"],
+                              "care_site_source_value": [str(hospital.hospitalid)]})
+    return {"care_site": care_site, "person": person, "visit_occurrence": visit, "visit_detail": detail,
+            "measurement": measurement, "death": death}
+
+
+def _labs(lab: pd.DataFrame, times: pd.DataFrame, stcm: pd.DataFrame) -> pd.DataFrame:
+    m = stcm[stcm.source_vocabulary_id == "EICU_LAB"].set_index("source_code").key
+    lab = lab.merge(times[["patientunitstayid", "person_id", "hss", "unit_admit"]], on="patientunitstayid")
+    keys = lab.labname.map(m)
+    units = lab.labmeasurenamesystem.where(lab.labmeasurenamesystem.notna() & (lab.labmeasurenamesystem != ""),
+                                           lab.labname.map(EICU_DEFAULT_LAB_UNITS))
+    value, ucum = normalize_values(keys, lab.labresult, units)
+    return pd.DataFrame({
+        "person_id": lab.person_id, "key": keys, "ucum": ucum,
+        "measurement_datetime": lab.unit_admit + pd.to_timedelta(lab.labresultoffset, unit="min"),
+        "value_as_number": value, "visit_occurrence_id": lab.hss, "visit_detail_id": lab.patientunitstayid,
+        "measurement_source_value": lab.labname, "unit_source_value": lab.labmeasurenamesystem,
+        "value_source_value": lab.labresult.astype(str),
+    })
+
+
+def _vitals(tables: dict[str, pd.DataFrame], times: pd.DataFrame, stcm: pd.DataFrame) -> pd.DataFrame:
+    m = stcm[stcm.source_vocabulary_id == "EICU_VITAL"].set_index("source_code").key
+    parts = []
+    for table, cols in (("vitalPeriodic", VITAL_PERIODIC), ("vitalAperiodic", VITAL_APERIODIC)):
+        df = tables[table]
+        long = df.melt(id_vars=["patientunitstayid", "observationoffset"],
+                       value_vars=[c for c in cols if c in df.columns], var_name="col").dropna(subset=["value"])
+        parts.append(long)
+    long = pd.concat(parts, ignore_index=True).merge(
+        times[["patientunitstayid", "person_id", "hss", "unit_admit"]], on="patientunitstayid")
+    keys = long.col.map(m)
+    return pd.DataFrame({
+        "person_id": long.person_id, "key": keys, "ucum": keys.map(IMPLICIT_VITAL_UNITS),
+        "measurement_datetime": long.unit_admit + pd.to_timedelta(long.observationoffset, unit="min"),
+        "value_as_number": long.value.astype(float), "visit_occurrence_id": long.hss,
+        "visit_detail_id": long.patientunitstayid, "measurement_source_value": long.col,
+        "unit_source_value": None, "value_source_value": long.value.astype(str),
+    })

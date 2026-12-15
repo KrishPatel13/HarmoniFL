@@ -1,0 +1,24 @@
+source_code,source_vocabulary_id,source_code_description,target_loinc
+creatinine,EICU_LAB,eICU lab name,2160-0
+BUN,EICU_LAB,eICU lab name,3094-0
+sodium,EICU_LAB,eICU lab name,2951-2
+potassium,EICU_LAB,eICU lab name,2823-3
+glucose,EICU_LAB,eICU lab name,2345-7
+WBC x 1000,EICU_LAB,eICU lab name,6690-2
+Hgb,EICU_LAB,eICU lab name,718-7
+Hct,EICU_LAB,eICU lab name,4544-3
+platelets x 1000,EICU_LAB,eICU lab name,777-3
+bicarbonate,EICU_LAB,eICU lab name,1963-8
+lactate,EICU_LAB,eICU lab name,2524-7
+heartrate,EICU_VITAL,vitalPeriodic column,8867-4
+respiration,EICU_VITAL,vitalPeriodic column,9279-1
+sao2,EICU_VITAL,vitalPeriodic column,59408-5
+temperature,EICU_VITAL,vitalPeriodic column,8310-5
+systemicsystolic,EICU_VITAL,vitalPeriodic column (invasive),8480-6
+systemicdiastolic,EICU_VITAL,vitalPeriodic column (invasive),8462-4
+systemicmean,EICU_VITAL,vitalPeriodic column (invasive),8478-0
+noninvasivesystolic,EICU_VITAL,vitalAperiodic column,8480-6
+noninvasivediastolic,EICU_VITAL,vitalAperiodic column,8462-4
+noninvasivemean,EICU_VITAL,vitalAperiodic column,8478-0
+LACT,LOCAL_FHIR,local lab code used by a FHIR site,2524-7
+CREA,LOCAL_FHIR,local lab code used by a FHIR site,2160-0
