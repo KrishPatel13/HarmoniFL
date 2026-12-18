@@ -19,7 +19,8 @@ from dataclasses import asdict, replace
 
 import duckdb
 
-from . import analytics, cohort, dq, fl, synth
+from . import analytics, cohort, dq, fl, secagg, synth
+from . import policy as policymod
 from .audit import inversion, lira, onerun
 from .dp import DPConfig
 from .ledger import Ledger
@@ -75,6 +76,48 @@ def prepare(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, faults: bool = 
         frames["all"][i.hospital_id] = cohort.build(con, vocab, cohort.CohortSpec(first_stay_only=False))
         con.close()
     return infos, gates, frames, faulty_ids
+
+
+def _load_policies(directory: pathlib.Path, infos, ledger: Ledger) -> dict | None:
+    """Per-hospital policy files (`harmonifl policy init`), if the network has them; their hashes
+    go into the ledger so every later release can be traced to the rules in force."""
+    if not directory.exists():
+        return None
+    policies = policymod.load_policies(directory, [i.hospital_id for i in infos])
+    for h, p in sorted(policies.items()):
+        ledger.append("policy", hospital=h, policy_hash=p.digest, policy=p.to_dict())
+    return policies
+
+
+def _policy_filter(infos, cfg: fl.FLConfig, policies: dict):
+    """Drop hospitals whose policy refuses this training run; tighten min_k to the strictest policy.
+
+    Local-only (E1) and centralised (E2) arms are simulation baselines: nothing leaves a hospital in
+    E1, and E2 would need raw rows to leave, which no real policy would allow, so neither is checked.
+    """
+    if cfg.mode in ("local", "central"):
+        return infos, cfg, []
+    settings = policymod.network_settings([policies[str(i.hospital_id)] for i in infos])
+    cfg = replace(cfg, min_k=max(cfg.min_k, settings["min_k"]))
+    eps = cfg.dp.epsilon if cfg.dp is not None else None
+    kept, refusals = [str(i.hospital_id) for i in infos], []
+    while True:  # removing a hospital can shrink a group below someone else's minimum
+        if cfg.mode == "flat":
+            groups = {"national": kept}
+        else:
+            groups: dict[str, list[str]] = {}
+            region = {str(i.hospital_id): str(i.region) for i in infos}
+            for h in kept:
+                groups.setdefault(region[h], []).append(h)
+            if cfg.thin_policy == "merge":
+                groups = secagg.merge_thin_groups(groups, cfg.min_k)
+        group_of = {h: len(m) for m in groups.values() for h in m}
+        now_kept, new_refusals = policymod.eligible(policies, kept, eps, group_of)
+        refusals += new_refusals
+        if len(now_kept) == len(kept):
+            break
+        kept = now_kept
+    return [i for i in infos if str(i.hospital_id) in kept], cfg, refusals
 
 
 def _nodes(infos, frames, keep=None):
@@ -169,6 +212,16 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
     # Public stand-in for hyperparameter search on DP arms: same generator, different seed, never real data.
     proxy_infos, _, proxy_frames, _ = prepare(workdir / "proxy_network", replace(synth_cfg, seed=synth_cfg.seed + 1000),
                                               fhir_regions=())
+    policies = _load_policies(workdir / "network" / "policies", all_infos, ledger)
+    refusals: list[dict] = []
+    if policies:  # a hospital that won't share even its quality summary can't join
+        for i in all_infos:
+            try:
+                policies[str(i.hospital_id)].check_output("dq_summary")
+            except policymod.PolicyRefusal as r:
+                refusals.append({**r.to_dict(), "request": "join study"})
+                ledger.append("refusal", **r.to_dict(), request="join study")
+        all_infos = [i for i in all_infos if str(i.hospital_id) not in {r["hospital"] for r in refusals}]
     infos = [i for i in all_infos if gates[i.hospital_id]["passed"]] if gate else all_infos
     if not infos:
         raise RuntimeError("every hospital failed the DQ gate; inspect results with --no-gate")
@@ -176,10 +229,13 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
     source_file = workdir / "network" / "SOURCE"
     out = {"source": source_file.read_text() if source_file.exists() else "unknown",
            "network": [asdict(i) for i in all_infos], "dq": gates, "rows": [],
-           "gate_excluded": sorted(i.hospital_id for i in all_infos if i not in infos)}
+           "gate_excluded": sorted(i.hospital_id for i in all_infos if i not in infos),
+           "policies": {h: p.digest for h, p in policies.items()} if policies else None,
+           "policy_refusals": refusals}
 
-    out["feasibility"] = analytics.feasibility({f"h{i.hospital_id:03d}": i.db_path for i in infos},
-                                               cohort.CohortSpec(), epsilon=0.1, ledger=ledger)
+    out["feasibility"] = analytics.feasibility(
+        {f"h{i.hospital_id:03d}": i.db_path for i in infos}, cohort.CohortSpec(), epsilon=0.1, ledger=ledger,
+        policies={f"h{i.hospital_id:03d}": policies[str(i.hospital_id)] for i in infos} if policies else None)
     ledger.append("stats_release", what="feature means/stds for normalisation (sums per region)",
                   protection="secure aggregation at the regional tier; NOT differentially private")
     ledger.append("stats_release", what="intercept recalibration fitted on validation patients (sums per Newton step)",
@@ -201,7 +257,17 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
                       min_k=4, thin_policy=pol), "first") for pol in ("merge", "keep")]
     for seed in seeds:
         for name, cfg, which in arms:
-            res, nodes, k, tuned_on = _tuned(infos, frames[which], cfg, seed, tune,
+            arm_infos, cfg = infos, cfg
+            if policies:
+                arm_infos, cfg, arm_refusals = _policy_filter(infos, cfg, policies)
+                for r in arm_refusals:
+                    if seed == seeds[0]:
+                        out["policy_refusals"].append({**r, "request": name})
+                        ledger.append("refusal", **r, request=name)
+                if not arm_infos:
+                    print(f"  {name:42s} skipped: every hospital's policy refused it", flush=True)
+                    continue
+            res, nodes, k, tuned_on = _tuned(arm_infos, frames[which], cfg, seed, tune,
                                              proxy=(proxy_infos, proxy_frames[which]))
             _recalibrate(nodes, res)
             ev = fl.evaluate(nodes, res)
