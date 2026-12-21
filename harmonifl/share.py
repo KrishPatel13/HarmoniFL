@@ -25,9 +25,16 @@ def _cell(n: int) -> str:
 def crosssite_count(eicu_dir: str | pathlib.Path) -> str:
     """How many patients (uniquepid) have stays at more than one hospital? Prints one aggregate."""
     path = pathlib.Path(eicu_dir) / "patient.csv.gz"
-    n = duckdb.connect().execute(
-        f"SELECT count(*) FROM (SELECT uniquepid FROM read_csv('{path}', header=true) "
-        f"GROUP BY 1 HAVING count(DISTINCT hospitalid) > 1)").fetchone()[0]
+    with duckdb.connect() as con:
+        n = con.execute("""
+            SELECT count(*) FROM (
+              SELECT trim(uniquepid)
+              FROM read_csv(?, header=true, all_varchar=true)
+              WHERE nullif(trim(uniquepid), '') IS NOT NULL
+                AND nullif(trim(hospitalid), '') IS NOT NULL
+              GROUP BY 1 HAVING count(DISTINCT trim(hospitalid)) > 1
+            )
+        """, [str(path)]).fetchone()[0]
     return _cell(int(n))
 
 
