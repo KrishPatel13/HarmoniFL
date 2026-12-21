@@ -37,3 +37,15 @@ def test_cds_hooks_card_matches_federated_cohort_features(nodes, tables, frames,
     assert f"{expected:.1%}" in card["detail"]
     assert client.post(f"/cds-services/{cds.SERVICE_ID}", json={"prefetch": {}}).status_code == 412
     assert isinstance(pd.Timestamp(info["t0"]), pd.Timestamp)
+
+    # A hospital admission alone cannot anchor the ICU prediction window.
+    url = f"/cds-services/{cds.SERVICE_ID}"
+    body["prefetch"]["encounter"] = {**enc, "type": [{"text": "Hospital"}]}
+    assert client.post(url, json=body).status_code == 412
+    body["prefetch"]["encounter"] = {**enc, "period": {"start": enc["period"]["start"],
+                                                        "end": enc["period"]["start"]}}
+    assert client.post(url, json=body).json() == {"cards": []}
+    body["prefetch"]["encounter"] = enc
+    body["prefetch"]["observations"]["entry"] = [
+        {"resource": {**o, "subject": {"reference": "Patient/another"}}} for o in obs]
+    assert "Not enough" in client.post(url, json=body).json()["cards"][0]["summary"]

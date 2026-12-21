@@ -58,6 +58,8 @@ class FLConfig:
     dp: dpmod.DPConfig | None = None
     select_best: bool = True           # best federated-validation round; False = last round (audits)
     seed: int = 0
+    device: str = "cpu"
+    track_retention: bool = False   # diagnostics only, final sequential cycle
 
 
 # ------------------------------------------------------------------------------ nodes
@@ -163,6 +165,7 @@ def local_train(node: Node, w: np.ndarray, cfg: FLConfig, round_seed: int) -> np
     torch.manual_seed(round_seed)
     model = make_model(cfg.model, node.X["train"].shape[1])
     vector_to_parameters(torch.tensor(w, dtype=torch.float32), model.parameters())
+    model.to(cfg.device)
     opt = torch.optim.SGD(model.parameters(), lr=cfg.lr)
     data = TensorDataset(node.X["train"], torch.tensor(node.y["train"]))
     loss_fn = nn.BCEWithLogitsLoss()
@@ -182,9 +185,9 @@ def local_train(node: Node, w: np.ndarray, cfg: FLConfig, round_seed: int) -> np
             if len(xb) == 0:
                 continue
             opt.zero_grad()
-            loss_fn(model_t(xb).squeeze(-1), yb).backward()
+            loss_fn(model_t(xb.to(cfg.device)).squeeze(-1), yb.to(cfg.device)).backward()
             opt.step()
-    return parameters_to_vector(model.parameters()).detach().numpy().astype(np.float64)
+    return parameters_to_vector(model.parameters()).detach().cpu().numpy().astype(np.float64)
 
 
 # ------------------------------------------------------------------------------ topology
@@ -266,13 +269,20 @@ def run(nodes: list[Node], cfg: FLConfig) -> RunResult:
         # per-site shuffle seeds so changing visit order does not change minibatches.
         w, best = w0, (np.inf, 0, w0)
         history = []
+        after_visit = {}
         for r in range(cfg.rounds):
             for n in nodes:
                 w = local_train(n, w, cfg, round_seed=_seed(cfg.seed, r, 0, n.id))
+                if cfg.track_retention and r == cfg.rounds - 1:
+                    after_visit[n.id] = bce(n.y["test"], predict(cfg.model, w, n.X["test"]))
             val = _federated_val_loss(nodes, cfg, w)
             history.append({"round": r + 1, "val_loss": val})
             if val < best[0] or not cfg.select_best:
                 best = (val, r + 1, w.copy())
+        if after_visit:
+            history[-1]["loss_change"] = {
+                n.id: bce(n.y["test"], predict(cfg.model, w, n.X["test"])) - after_visit[n.id]
+                for n in nodes}
         return RunResult(cfg, best[2], best[1], history, {"sequence": [n.id for n in nodes]},
                          norm=norm, seconds=time.time() - t0)
 
@@ -341,7 +351,7 @@ def _run_central(nodes, cfg, w0, t0) -> RunResult:
         w = local_train(pooled, w, cfg, round_seed=_seed(cfg.seed, r))
         val = bce(pooled.y["val"], predict(cfg.model, w, pooled.X["val"]))
         history.append({"round": r + 1, "val_loss": val})
-        if val < best[0]:
+        if val < best[0] or not cfg.select_best:
             best = (val, r + 1, w.copy())
     return RunResult(cfg, best[2], best[1], history, seconds=time.time() - t0)
 

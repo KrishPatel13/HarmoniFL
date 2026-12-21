@@ -22,7 +22,7 @@ The script refuses output folders inside the repository or in cloud-synced locat
 
 1. `harmonifl crosssite-check --eicu-dir DIR`: one aggregate number, how many patients have stays at more than one hospital. It decides whether the cross-site composition experiment is possible.
 2. `harmonifl harmonize-eicu --eicu-dir DIR --out OUT --min-stays 500`: stages the large tables to Parquet (in-scope labs only, −24 h to +48 h around ICU admission, hourly vital medians) and builds one OMOP database per hospital with at least 500 stays.
-3. `harmonifl suite --out OUT --seeds 5 --no-faults`: E1–E7 and E9 plus audits. The quality gate excludes failing hospitals from every arm (`--no-gate` to inspect).
+3. `harmonifl suite --out OUT --seeds 5 --no-faults --no-audits`: E1–E7 and E9 without audits. The quality gate excludes failing hospitals from every arm (`--no-gate` to inspect).
 4. `harmonifl share --run OUT`: writes `shareable_summary.md` with aggregates only (no per-hospital counts, no rows, small cells suppressed).
 
 ## What to look at afterwards (in the shareable summary)

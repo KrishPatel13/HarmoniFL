@@ -11,7 +11,7 @@ Two stages:
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 import duckdb
 import numpy as np
@@ -110,5 +110,6 @@ def reference_checks(con: duckdb.DuckDBPyConnection, reference: np.ndarray) -> l
 
 
 def gate(checks: list[Check]) -> dict:
-    """What a node shares: pass/fail plus aggregate values, never rows."""
-    return {"passed": all(c.passed for c in checks if c.critical), "checks": [asdict(c) for c in checks]}
+    """Release flags only. Local values can include small patient counts."""
+    return {"passed": all(c.passed for c in checks if c.critical),
+            "checks": [{"name": c.name, "passed": c.passed, "critical": c.critical} for c in checks]}

@@ -1,6 +1,7 @@
 """Leave one synthetic hospital out. No external registry, model export or real data."""
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import asdict
 from pathlib import Path
@@ -28,7 +29,31 @@ def _score(target: fl.Node, result: fl.RunResult) -> dict:
     return summarize(np.concatenate(labels), np.concatenate(predictions))
 
 
-def evaluate_folds(nodes: list[fl.Node], seeds: int, rounds: int) -> list[dict]:
+def _surrogate(site: fl.Node, seed: int) -> fl.Node:
+    """Class-conditional diagonal Gaussian baseline in transformed feature space."""
+    node = copy.copy(site)
+    node.X, node.steps = {}, 0
+    rng = np.random.default_rng(fl._seed("surrogate", seed, site.id))
+    x, y = site.raw["train"], site.y["train"]
+    generated = np.full_like(x, np.nan)
+    labels = rng.choice(y, size=len(y))
+    for label in np.unique(y):
+        group = x[y == label]
+        for j in range(x.shape[1]):
+            col = group[:, j]
+            observed = col[np.isfinite(col)]
+            if len(observed) < 2:
+                continue
+            mask = (labels == label) & (rng.random(len(labels)) < len(observed) / len(col))
+            generated[mask, j] = rng.normal(observed.mean(), observed.std(), mask.sum())
+    # The pooled trainer receives generated features only, even for its
+    # unused validation/test partitions. Model selection stays disabled.
+    node.raw = dict.fromkeys(("train", "val", "test"), generated)
+    node.y = dict.fromkeys(node.raw, labels)
+    return node
+
+
+def evaluate_folds(nodes: list[fl.Node], seeds: int, rounds: int, extended=False) -> list[dict]:
     """Paired comparisons on a fixed synthetic network with disjoint patients."""
     if len(nodes) < 3 or len({n.id for n in nodes}) != len(nodes):
         raise ValueError("Need at least three distinct hospitals")
@@ -39,13 +64,22 @@ def evaluate_folds(nodes: list[fl.Node], seeds: int, rounds: int) -> list[dict]:
     for target in ordered:
         sources = [n for n in ordered if n.id != target.id]
         for seed in range(seeds):
-            for arm, mode, sites in (("fedavg", "flat", sources),
-                                     ("forward", "sequential", sources),
-                                     ("reverse", "sequential", sources[::-1])):
-                cfg = fl.FLConfig(mode=mode, rounds=rounds, seed=seed, select_best=False)
+            arms = [("fedavg", "flat", sources), ("forward", "sequential", sources),
+                    ("reverse", "sequential", sources[::-1])]
+            if extended:
+                rng = np.random.default_rng(fl._seed("order", seed, target.id))
+                arms.extend([("shuffled", "sequential", [sources[i] for i in rng.permutation(len(sources))]),
+                             ("pooled", "central", sources),
+                             ("surrogate", "central", [_surrogate(n, seed) for n in sources])])
+            for arm, mode, sites in arms:
+                cfg = fl.FLConfig(mode=mode, rounds=rounds, seed=seed, select_best=False,
+                                  track_retention=extended and mode == "sequential")
                 result = fl.run(sites, cfg)
-                rows.append({"held_out": target.id, "seed": seed, "arm": arm,
-                             "sources": [n.id for n in sites], "metrics": _score(target, result)})
+                row = {"held_out": target.id, "seed": seed, "arm": arm,
+                       "sources": [n.id for n in sites], "metrics": _score(target, result)}
+                if cfg.track_retention:
+                    row["loss_change"] = result.history[-1]["loss_change"]
+                rows.append(row)
     return rows
 
 
@@ -58,24 +92,35 @@ def _summary(rows: list[dict]) -> dict:
         summary[arm] = {"folds": len(scores), "scored_folds": len(valid),
                         "mean_auroc": mean(s["auroc"] for s in valid) if valid else None,
                         "mean_brier": mean(s["brier"] for s in valid) if valid else None}
+        changes = [v for r in rows if r["arm"] == arm and "loss_change" in r
+                   for k, v in r["loss_change"].items() if k != r["sources"][-1]]
+        if changes:
+            summary[arm]["mean_loss_change"] = mean(changes)
     return summary
 
 
-def run_holdout(out: Path, seeds: int = 3, rounds: int = 5) -> dict:
+def run_holdout(out: Path, seeds: int = 3, rounds: int = 5, extended=False, networks=1) -> dict:
     """Generate a fresh network, even if the output directory contains another run."""
-    config = synth.SynthConfig(seed=3, regions={"Midwest": 2, "South": 2, "West": 1},
-                               n_unknown_region=0, stays_per_hospital=(250, 450), cross_hospital_rate=0)
+    if networks < 1:
+        raise ValueError("Need a positive number of networks")
     vocab = Vocabulary()
-    nodes = []
-    with TemporaryDirectory() as tmp:
-        for info in build_network(synth.generate(config), tmp, vocab=vocab):
-            with duckdb.connect(info.db_path, read_only=True) as con:
-                nodes.append(fl.Node(info, cohort.build(con, vocab)))
-    rows = evaluate_folds(nodes, seeds, rounds)
-    result = {"source": "synthetic", "network": asdict(config), "seeds": seeds, "rounds": rounds,
+    rows, configs = [], []
+    for network_seed in range(3, 3 + networks):
+        config = synth.SynthConfig(seed=network_seed, regions={"Midwest": 2, "South": 2, "West": 1},
+                                   n_unknown_region=0, stays_per_hospital=(250, 450), cross_hospital_rate=0)
+        configs.append(asdict(config))
+        nodes = []
+        with TemporaryDirectory() as tmp:
+            for info in build_network(synth.generate(config), tmp, vocab=vocab):
+                with duckdb.connect(info.db_path, read_only=True) as con:
+                    nodes.append(fl.Node(info, cohort.build(con, vocab)))
+        for row in evaluate_folds(nodes, seeds, rounds, extended):
+            rows.append({**row, "network_seed": network_seed})
+    result = {"source": "synthetic", "networks": configs, "seeds": seeds, "rounds": rounds,
               "summary": _summary(rows), "rows": rows}
     out.mkdir(parents=True, exist_ok=True)
     (out / "holdout.json").write_text(json.dumps(result, indent=2, allow_nan=False) + "\n")
     Ledger(out / "holdout_ledger.jsonl").append("synthetic_evaluation", artifact_id="holdout.json",
-                                               seeds=seeds, rounds=rounds, model_exported=False)
+                                               seeds=seeds, rounds=rounds, networks=networks,
+                                               extended=extended, model_exported=False)
     return result

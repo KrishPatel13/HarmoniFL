@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Pre-commit guard: refuse to commit anything that looks like patient-level data.
 
 The PhysioNet credentialed DUA forbids redistributing row-level (or derived row-level)

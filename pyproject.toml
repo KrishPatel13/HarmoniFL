@@ -33,7 +33,7 @@ build-backend = "setuptools.build_meta"
 include = ["harmonifl*"]
 
 [tool.setuptools.package-data]
-harmonifl = ["mappings/*.csv"]
+harmonifl = ["mappings/*.csv", "demo_policies.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

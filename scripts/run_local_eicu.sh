@@ -29,8 +29,8 @@ echo "== 1/4 patients with stays at >1 hospital (decides whether E12 is possible
 harmonifl crosssite-check --eicu-dir "$EICU_DIR"
 echo "== 2/4 eICU -> per-hospital OMOP (staging takes a while: vitalPeriodic is large)"
 harmonifl harmonize-eicu --eicu-dir "$EICU_DIR" --out "$OUT" --min-stays 500
-echo "== 3/4 experiments E1-E7, E9 + audits, 5 seeds"
-harmonifl suite --out "$OUT" --seeds 5 --no-faults
+echo "== 3/4 experiments E1-E7, E9 without audits, 5 seeds"
+harmonifl suite --out "$OUT" --seeds 5 --no-faults --no-audits
 echo "== 4/4 shareable summary"
 harmonifl share --run "$OUT"
 echo

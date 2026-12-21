@@ -14,6 +14,7 @@ import json
 import pathlib
 import statistics
 import time
+from tempfile import TemporaryDirectory
 import warnings
 from dataclasses import asdict, replace
 
@@ -25,6 +26,7 @@ from .dp import DPConfig
 from .ledger import Ledger
 from .network import build_network, load_registry
 from .vocab import Vocabulary
+from .secagg import secure_sum
 
 warnings.filterwarnings("ignore", message=".*Secure RNG turned off.*")
 warnings.filterwarnings("ignore", message=".*Using a non-full backward hook.*")
@@ -60,7 +62,13 @@ def prepare(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, faults: bool = 
             tables = synth.inject_fault(tables, hid, fault)
     infos = load_registry(workdir) if (workdir / "registry.json").exists() else build_network(
         tables, workdir, fhir_regions=fhir_regions, vocab=vocab)
-    reference = sum(dq.reference_contribution(duckdb.connect(i.db_path, read_only=True)) for i in infos)
+    contributions = {}
+    for i in infos:
+        with duckdb.connect(i.db_path, read_only=True) as con:
+            contributions[str(i.hospital_id)] = dq.reference_contribution(con)
+    if len(contributions) < 2:
+        raise ValueError("Network reference checks require at least two hospitals")
+    reference = secure_sum(contributions, b"dq-reference")
     gates, frames = {}, {"first": {}, "all": {}}
     for i in infos:
         con = duckdb.connect(i.db_path, read_only=True)
@@ -158,7 +166,18 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
     workdir = pathlib.Path(workdir)
     synth_cfg = synth_cfg or synth.SynthConfig()
     ledger = Ledger(workdir / "ledger.jsonl")
-    all_infos, gates, frames, _ = prepare(workdir / "network", synth_cfg)
+    if not ledger.verify():
+        raise ValueError("Existing ledger failed verification")
+    if not seeds:
+        raise ValueError("At least one seed is required")
+    network = workdir / "network"
+    if (network / "registry.json").exists() and (not (network / "SOURCE").exists() or
+                                                 (network / "SOURCE").read_text().strip() != "synthetic"):
+        if audits or faults:
+            raise ValueError("Use --no-faults --no-audits for external networks.")
+    all_infos, gates, frames, _ = prepare(network, synth_cfg)
+    ledger.append("stats_release", what="Quality reference totals and check flags",
+                  protection="Masked network sums and local flags, no differential privacy")
     # Public stand-in for hyperparameter search on DP arms: same generator, different seed, never real data.
     proxy_infos, _, proxy_frames, _ = prepare(workdir / "proxy_network", replace(synth_cfg, seed=synth_cfg.seed + 1000),
                                               fhir_regions=())
@@ -173,10 +192,10 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
 
     out["feasibility"] = analytics.feasibility({f"h{i.hospital_id:03d}": i.db_path for i in infos},
                                                cohort.CohortSpec(), epsilon=0.1, ledger=ledger)
-    ledger.append("stats_release", what="feature means/stds for normalisation (sums per region)",
-                  protection="secure aggregation at the regional tier; NOT differentially private")
+    ledger.append("stats_release", what="Feature statistics for normalization",
+                  protection="Depends on arm. No differential privacy")
     ledger.append("stats_release", what="intercept recalibration fitted on validation patients (sums per Newton step)",
-                  protection="secure aggregation at the regional tier; NOT differentially private")
+                  protection="Depends on group size and arm. No differential privacy")
 
     plain = replace(BASE, secagg="regional")
     arms = [("E1 local-only", replace(BASE, mode="local"), "first"),
@@ -216,7 +235,7 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
             print(f"  {name:42s} seed {seed}: AUROC {ev['pooled'].get('auroc', float('nan')):.3f}", flush=True)
 
     if faults:
-        out["e8"] = run_e8(workdir, synth_cfg, ledger, clean=(infos, first))
+        out["e8"] = run_e8(workdir, synth_cfg, ledger, seeds=seeds)
     if audits:
         out["audits"] = run_audits(infos, first, ledger)
     (workdir / "results.json").write_text(json.dumps(out, indent=1, default=str))
@@ -227,25 +246,34 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
     return out
 
 
-def run_e8(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, ledger: Ledger, clean=None) -> dict:
-    """Same hospitals, but four sites have realistic data faults. Every arm is evaluated on the
-    test sets of the same clean hospitals, so the arms are directly comparable."""
-    infos, gates, frames, faulty = prepare(workdir / "network_faulty", synth_cfg, faults=True)
-    clean_ids = [i.hospital_id for i in infos if i.hospital_id not in faulty]
-    passed = [h for h, g in gates.items() if g["passed"]]
-    cfg = replace(BASE, secagg="regional", rounds=BASE.rounds // 2, region_rounds=2)
-    rows = {}
-    arms = [("E8 faulty sites, no DQ gate", infos, frames["first"], None),
-            ("E8 faulty sites, DQ gate on", infos, frames["first"], set(passed))]
-    if clean is not None:
-        arms.insert(0, ("E8 reference: no faults", clean[0], clean[1], None))
-    for name, arm_infos, arm_frames, keep in arms:
-        nodes = _nodes(arm_infos, arm_frames, keep)
-        res = fl.run(nodes, cfg)
-        eval_nodes = [n for n in nodes if n.info.hospital_id in clean_ids]
-        rows[name] = _row(name, res, fl.evaluate(eval_nodes, res))
-        _log_release(ledger, name, res, nodes, "none")
-    return {"faulty_sites": faulty, "gate_failed": sorted(set(gates) - set(passed)), "rows": rows}
+def run_e8(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, ledger: Ledger, seeds=range(5)) -> dict:
+    """Matched synthetic fault and noise interventions. No external registry is reused."""
+    workdir.mkdir(parents=True, exist_ok=True)
+    if any(synth_cfg.regions.get(r, 0) < 2 for r in ("Midwest", "South")):
+        raise ValueError("E8 needs two Midwest and two South hospitals for fault injection")
+    with TemporaryDirectory(dir=workdir) as tmp:
+        clean, _, baseline, _ = prepare(pathlib.Path(tmp) / "clean", synth_cfg)
+        infos, gates, frames, faulty = prepare(pathlib.Path(tmp) / "faulty", synth_cfg, faults=True)
+    passed = {h for h, g in gates.items() if g["passed"]}
+    clean_ids = passed - set(faulty)
+    if not clean_ids or len(passed) < 3:
+        raise ValueError("E8 needs a clean evaluation hospital and three eligible training hospitals")
+    cfg = replace(BASE, secagg="regional", rounds=BASE.rounds // 2, region_rounds=2, select_best=False)
+    arms = [("E8 reference", clean, baseline, None, cfg),
+            ("E8 faulty", infos, frames, None, cfg),
+            ("E8 gated", infos, frames, passed, cfg),
+            ("E8 DP only", clean, baseline, None, replace(cfg, dp=DPConfig(3.0)))]
+    rows = []
+    for seed in seeds:
+        for name, hospitals, data, keep, config in arms:
+            nodes = _nodes(hospitals, data["first"], keep)
+            res = fl.run(nodes, replace(config, seed=seed))
+            _recalibrate(nodes, res)
+            scoring = [n for n in nodes if n.info.hospital_id in clean_ids]
+            rows.append({**_row(name, res, fl.evaluate(scoring, res)), "seed": seed, "lr": config.lr})
+            _log_release(ledger, f"{name} seed{seed}", res, nodes, "patient (first ICU stay)")
+    return {"faulty_sites": faulty, "gate_failed": sorted(set(gates) - passed),
+            "evaluation_sites": sorted(clean_ids), "rows": rows}
 
 
 def run_audits(infos, frames, ledger: Ledger) -> dict:
@@ -315,7 +343,7 @@ def summary_table(rows: list[dict]) -> list[str]:
 def report(out: dict) -> str:
     lines = ["# HarmoniFL results", "",
              f"Hospitals: {len(out['network'])}; excluded by the DQ gate: {len(out.get('gate_excluded', []))}. "
-             "Values are mean \u00b1 SD over seeds; each arm's learning rate was chosen on federated validation loss.",
+             "Values are mean \u00b1 SD over training seeds. See the ledger for learning rate selection.",
              "", *summary_table(out["rows"])]
     lines += ["", "Notes: E6 trains and tests on *all* stays (a different cohort), so compare its privacy unit, "
               "not its AUROC, with E5/E7. Non-private arms tune on real validation data; DP arms tune on a public "
@@ -326,9 +354,8 @@ def report(out: dict) -> str:
         e8 = out["e8"]
         lines += ["", "## E8: harmonisation faults vs the DQ gate (evaluated on clean hospitals only)", "",
                   f"Injected: {e8['faulty_sites']}. Gate excluded: {e8['gate_failed']}.", "",
-                  "| Arm | AUROC | Brier | cal. slope |", "|---|---|---|---|"]
-        for name, r in e8["rows"].items():
-            lines.append(f"| {name} | {_fmt(r['auroc'])} | {_fmt(r['brier'])} | {_fmt(r['cal_slope'], 2)} |")
+                  "Matched final rounds, fixed learning rate and validation intercept fit.",
+                  "The DP budget applies only to local training.", "", *summary_table(e8["rows"])]
     if "audits" in out:
         a = out["audits"]
         lines += ["", "## Privacy audits", "",
@@ -343,9 +370,24 @@ def report(out: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
+def demo_config():
+    return synth.SynthConfig(regions={"Midwest": 5, "South": 4, "West": 3, "Northeast": 2},
+                             n_unknown_region=1, stays_per_hospital=(150, 500))
+
+
+def fault_demo(out: pathlib.Path, seeds: int) -> None:
+    ledger = Ledger(out / "ledger.jsonl")
+    ledger.append("stats_release", what="Synthetic reference totals, standardization and calibration",
+                  protection="Simulation only. No end-to-end DP.")
+    result = run_e8(out, demo_config(), ledger, seeds=range(seeds))
+    (out / "e8.json").write_text(json.dumps(result, indent=2))
+    table = "\n".join(summary_table(result["rows"]))
+    (out / "e8.md").write_text("# Synthetic fault experiment\n\n" + table + "\n")
+    print(table)
+
+
 def main_demo(workdir: str, quick: bool = True, seeds: int = 1) -> None:
     t = time.time()
-    cfg = synth.SynthConfig() if not quick else synth.SynthConfig(
-        regions={"Midwest": 5, "South": 4, "West": 3, "Northeast": 2}, n_unknown_region=1, stays_per_hospital=(150, 500))
+    cfg = synth.SynthConfig() if not quick else demo_config()
     run_suite(workdir, cfg, seeds=tuple(range(seeds)))
     print(f"done in {time.time() - t:.0f}s -> {workdir}/results.md, privacy_statement.md, ledger.jsonl")

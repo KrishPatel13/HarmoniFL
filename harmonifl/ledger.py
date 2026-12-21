@@ -49,6 +49,9 @@ class Ledger:
         lines = ["# Privacy statement (generated from the ledger)", "",
                  f"Ledger integrity: {'verified' if self.verify() else 'BROKEN - entries were modified'} "
                  f"({len(es)} entries).", ""]
+        lines += ["Budgets below describe individual simulated local training runs only.",
+                  "Shared statistics, validation, site overlap and repeated releases prevent an "
+                  "end-to-end patient privacy claim. Random seeds are for reproducible research.", ""]
         models = [e for e in es if e["kind"] == "model_release"]
         audits = {}
         for e in es:

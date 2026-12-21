@@ -20,7 +20,7 @@ def dp_count(true_count: int, epsilon: float, rng: np.random.Generator, suppress
 
 
 def feasibility(nodes: dict[str, str], spec: CohortSpec, epsilon: float, ledger: Ledger,
-                seed: int = 0, suppress_below: int = 11) -> dict:
+                seed: int | None = None, suppress_below: int = 11) -> dict:
     """nodes: node id -> OMOP db path. Returns released per-node counts and the network total."""
     rng = np.random.default_rng(seed)
     released = {}
@@ -32,5 +32,5 @@ def feasibility(nodes: dict[str, str], spec: CohortSpec, epsilon: float, ledger:
         ledger.append("dp_count", node=node_id, query="cohort_size", spec=spec.to_dict(), epsilon=epsilon,
                       mechanism="Laplace", sensitivity=1, suppressed=released[node_id] is None)
     total = sum(v for v in released.values() if v is not None)
-    return {"per_node": released, "network_total_lower_bound": total,
+    return {"per_node": released, "sum_of_released_counts": total,
             "suppressed_nodes": sum(v is None for v in released.values())}

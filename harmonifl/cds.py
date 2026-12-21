@@ -12,7 +12,6 @@ import uuid
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, HTTPException
-from fastapi.middleware.cors import CORSMiddleware
 
 from . import fl
 from .cohort import AGGS, FEATURES
@@ -28,7 +27,7 @@ def discovery() -> dict:
     return {"services": [{
         "hook": "patient-view", "id": SERVICE_ID, "title": "ICU mortality risk (HarmoniFL research prototype)",
         "description": "In-hospital mortality risk from the first 24 h of the ICU stay; model trained by "
-                       "privacy-preserving federated learning. Not for clinical use.",
+                       "federated learning. Simulation only.",
         "prefetch": {"patient": "Patient/{{context.patientId}}", "encounter": "Encounter/{{context.encounterId}}",
                      "observations": f"Observation?patient={{{{context.patientId}}}}&code={codes}"}}]}
 
@@ -43,7 +42,12 @@ def features_from_fhir(patient: dict, observations: list[dict], encounter: dict 
     for o in observations:
         q = o.get("valueQuantity")
         code = next((c.get("code") for c in o.get("code", {}).get("coding", []) if c.get("system") == LOINC), None)
+        if encounter and (o.get("subject", {}).get("reference") != f"Patient/{patient['id']}" or
+                          o.get("encounter", {}).get("reference") != f"Encounter/{encounter['id']}"):
+            continue
         if o.get("status") not in MAPPED or q is None or code not in BY_LOINC:
+            continue
+        if q.get("system") != "http://unitsofmeasure.org" or "value" not in q or not o.get("effectiveDateTime"):
             continue
         m = BY_LOINC[code]
         value, ucum = normalize(m.key, float(q["value"]), q.get("code") or q.get("unit"))
@@ -54,6 +58,7 @@ def features_from_fhir(patient: dict, observations: list[dict], encounter: dict 
         t0 = _utc(encounter["period"]["start"])
     else:
         t0 = obs.t.min() if len(obs) else pd.Timestamp.now()
+    obs["t"] = pd.to_datetime(obs["t"])
     obs = obs[(obs.t >= t0) & (obs.t < t0 + pd.Timedelta(hours=window_hours))]
     rec = dict.fromkeys(FEATURES, np.nan)
     rec["age"] = float(t0.year - int(patient["birthDate"][:4])) if patient.get("birthDate") else np.nan
@@ -70,7 +75,7 @@ def features_from_fhir(patient: dict, observations: list[dict], encounter: dict 
 def card(p: float, info: dict, model: dict) -> dict:
     indicator = "critical" if p >= 0.30 else "warning" if p >= 0.10 else "info"
     eps = model.get("epsilon_max")
-    privacy = (f"patient-level ({eps:.1f}, {model['delta']:g})-differential privacy" if eps
+    privacy = (f"local training budget ({eps:.1f}, {model['delta']:g}), excluding preprocessing and validation" if eps
                else "no differential privacy")
     detail = (f"**Estimated in-hospital mortality risk: {p:.1%}**\n\n"
               f"- Inputs: {info['measures_present']} of {len(MEASURES)} measurements, "
@@ -86,9 +91,6 @@ def card(p: float, info: dict, model: dict) -> dict:
 def create_app(model_path: str) -> FastAPI:
     model = fl.load_model(model_path)
     app = FastAPI(title="HarmoniFL CDS Hooks service")
-    # Browser-based EHR simulators (e.g. the CDS Hooks sandbox) call the service from the page.
-    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-
     @app.get("/cds-services")
     def services() -> dict:
         return discovery()
@@ -98,8 +100,26 @@ def create_app(model_path: str) -> FastAPI:
         pre = request.get("prefetch") or {}
         if not pre.get("patient") or pre.get("observations") is None:
             raise HTTPException(status_code=412, detail="prefetch must include patient and observations")
-        obs = [e["resource"] for e in pre["observations"].get("entry", [])]
-        df, info = features_from_fhir(pre["patient"], obs, pre.get("encounter"))
+        enc, pat = pre.get("encounter") or {}, pre["patient"]
+        context = request.get("context", {})
+        if (not enc.get("id") or not pat.get("id") or context.get("patientId") != pat["id"]
+                or context.get("encounterId", enc["id"]) != enc["id"]
+                or enc.get("subject", {}).get("reference") != f"Patient/{pat['id']}"
+                or not any(t.get("text") == "ICU" for t in enc.get("type", []))
+                or not enc.get("period", {}).get("start") or not pat.get("birthDate")):
+            raise HTTPException(status_code=412, detail="Matched patient and dated ICU encounter required")
+        try:
+            start = _utc(enc["period"]["start"])
+            now = pd.Timestamp.now(tz="UTC").tz_localize(None)
+            end = _utc(enc["period"]["end"]) if enc["period"].get("end") else now
+            if pd.isna(start) or pd.isna(end):
+                raise ValueError("Invalid time")
+            if min(now, end) < start + pd.Timedelta(hours=24) or start.year - int(pat["birthDate"][:4]) < 18:
+                return {"cards": []}
+            obs = [e["resource"] for e in pre["observations"].get("entry", [])]
+            df, info = features_from_fhir(pat, obs, enc)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=422, detail="Invalid FHIR data") from exc
         if info["measures_present"] < 5:
             return {"cards": [{"summary": "Not enough ICU data in the first 24 h to estimate risk",
                                "indicator": "info", "source": {"label": "HarmoniFL research prototype"}}]}
