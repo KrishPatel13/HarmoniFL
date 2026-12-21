@@ -1,4 +1,8 @@
-from scripts.cost_report import render
+from pathlib import Path
+from runpy import run_path
+
+_script = run_path(str(Path(__file__).resolve().parents[1] / "scripts/cost_report.py"))
+render = _script["render"]
 
 
 def test_scope_and_missing_instrumentation():
