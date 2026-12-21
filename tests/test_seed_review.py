@@ -1,5 +1,10 @@
 import pytest
-from scripts.seed_review import compare, summarize
+from pathlib import Path
+from runpy import run_path
+
+_script = run_path(str(Path(__file__).resolve().parents[1] / "scripts/seed_review.py"))
+compare = _script["compare"]
+summarize = _script["summarize"]
 
 
 def test_balanced_runs():
