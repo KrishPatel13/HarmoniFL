@@ -65,7 +65,9 @@ def normalize_values(keys: pd.Series, values: pd.Series, units: pd.Series) -> tu
     out_val = values.astype(float).copy()
     out_unit = pd.Series(None, index=values.index, dtype=object)
     frame = pd.DataFrame({"k": keys, "u": units.fillna("")})
-    for (key, unit), idx in frame.groupby(["k", "u"]).groups.items():
+    # Keep unmapped codes in the output for the quality gate. Some pandas
+    # versions include NaN keys in GroupBy.groups even with dropna=True.
+    for (key, unit), idx in frame.dropna(subset=["k"]).groupby(["k", "u"]).groups.items():
         v, ucum = V.normalize(key, values.loc[idx].astype(float), unit)
         if ucum is not None:
             out_val.loc[idx] = v

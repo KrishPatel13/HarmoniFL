@@ -56,7 +56,10 @@ class Ledger:
                 audits.setdefault(e["artifact_id"], []).append(e)
         lines.append("## Model releases")
         for m in models:
-            if m.get("epsilon_max") is None:
+            if m.get("epsilon_max") is not None and any(m.get(k) is None for k in ("sigma_min", "sigma_max", "steps_max")):
+                lines.append(f"- `{m['artifact_id']}`: local training epsilon {m['epsilon_max']:.2f}. "
+                             "Noise and step details unavailable in the coordinator log.")
+            elif m.get("epsilon_max") is None:
                 lines.append(f"- `{m['artifact_id']}`: **no differential privacy** "
                              f"(mode={m.get('mode')}, {m.get('aggregation')}).")
             else:
@@ -87,7 +90,16 @@ class Ledger:
         if refused:
             lines += ["", "## Requests refused by hospital policy",
                       *[f"- hospital {e['hospital']} refused {e.get('request', 'a request')} "
-                        f"({e['rule']}): {e['reason']}" for e in refused]]
+                        f"({e['rule']}): {e['reason']} · policy `{e.get('policy_hash', 'unrecorded')}`" for e in refused]]
+        releases = [e for e in es if e["kind"] == "synthetic_release"]
+        if releases:
+            totals = {}
+            for e in releases:
+                h = e["hospital"]
+                totals[h] = totals.get(h, 0.0) + e["epsilon"]
+            lines += ["", "## Synthetic releases",
+                      f"- {len(releases)} histogram releases. Maximum cumulative epsilon within one site "
+                      f"is {max(totals.values()):.4g}. Cross-site overlap and evaluation excluded."]
         nondp = [e for e in es if e["kind"] == "stats_release"]
         if nondp:
             lines += ["", "## Releases WITHOUT differential privacy",

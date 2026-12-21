@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import numpy as np
+from scipy.optimize import brentq
+from scipy.special import expit, logit
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_score
 
@@ -16,18 +18,13 @@ def calibration(y: np.ndarray, p: np.ndarray) -> tuple[float, float]:
 def calibration_in_the_large(y: np.ndarray, p: np.ndarray, iters: int = 50) -> float:
     """Intercept a of logit P(y=1) = a + logit(p) (slope fixed at 1). 0 is ideal; a > 0 means
     predicted risks are too low on average, a < 0 too high."""
-    offset = np.log(np.clip(p, 1e-6, 1 - 1e-6) / np.clip(1 - p, 1e-6, 1))
-    a = 0.0
-    for _ in range(iters):
-        q = 1 / (1 + np.exp(-(a + offset)))
-        grad, hess = float(np.sum(y - q)), float(np.sum(q * (1 - q)))
-        if hess <= 0:
-            break
-        step = grad / hess
-        a += step
-        if abs(step) < 1e-10:
-            break
-    return float(a)
+    observed = float(np.mean(y))
+    if not 0 < observed < 1:
+        raise ValueError("Calibration requires both outcomes")
+    offset = logit(np.clip(np.asarray(p, dtype=float), 1e-6, 1 - 1e-6))
+    # At these limits all fitted probabilities bracket the observed rate.
+    lo, hi = logit(observed) - offset.max(), logit(observed) - offset.min()
+    return float(brentq(lambda a: expit(offset + a).mean() - observed, lo - 1, hi + 1, maxiter=iters))
 
 
 def ece(y: np.ndarray, p: np.ndarray, bins: int = 10) -> float:

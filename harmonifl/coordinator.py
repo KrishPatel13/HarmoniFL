@@ -158,6 +158,7 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
     w0 = parameters_to_vector(fl.make_model(cfg.model, f).parameters()).detach().numpy().astype(np.float64)
     w, best = w0.copy(), (np.inf, 0, w0.copy())
     for r in range(cfg.rounds):
+        before = sum(c.bytes for c in clients.values())
         regional = {}
         for g, members in groups.items():
             w_g = w.copy()
@@ -171,7 +172,10 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
         num, den = secure_sum({i: clients[i] for i in ids}, "val_loss", f"val|r{r}",
                               {"weights": w.tolist(), "model": cfg.model})
         val = num / den
-        run_.history.append({"round": r + 1, "val_loss": float(val)})
+        payload = sum(c.bytes for c in clients.values()) - before
+        run_.history.append({"round": r + 1, "val_loss": float(val), "payload_bytes": payload})
+        if ledger is not None:
+            ledger.append("network_round", round=r + 1, payload_bytes=payload)
         if val < best[0] or not cfg.select_best:
             best = (val, r + 1, w.copy())
         log(f"round {r + 1}/{cfg.rounds}: federated validation loss {val:.4f}")
@@ -214,6 +218,9 @@ def report(run_: NetworkRun) -> str:
              f"- Data moved (requests + responses, all nodes): {sum(run_.bytes_per_node.values()) / 1e6:.2f} MB; "
              f"wall clock {run_.seconds:.0f} s.",
              f"- Groups: " + "; ".join(f"{g}: {len(m)} hospitals" for g, m in run_.groups.items())]
+    lines += ["", "## Round payloads (training and validation, excluding HTTP headers)", ""]
+    lines.extend(f"- Round {entry['round']} moved {entry['payload_bytes']:,} bytes"
+                 for entry in run_.history if "payload_bytes" in entry)
     return "\n".join(lines) + "\n"
 
 

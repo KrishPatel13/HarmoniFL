@@ -1,0 +1,24 @@
+import os
+from pathlib import Path
+import subprocess
+
+
+def test_seed_guard_and_cli(tmp_path):
+    script = Path(__file__).resolve().parents[1] / "scripts/run_local_eicu.sh"
+    fake = tmp_path / "harmonifl"
+    fake.write_text('#!/bin/sh\necho "$@"\n')
+    fake.chmod(0o700)
+    for name in ["hospital", "patient", "lab", "vitalPeriodic", "vitalAperiodic"]:
+        (tmp_path / (name + ".csv.gz")).touch()
+
+    def run(n, out):
+        env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ["PATH"], SEEDS=str(n))
+        return subprocess.run(["bash", script, tmp_path, out], env=env, text=True, capture_output=True)
+
+    assert run(3, tmp_path / "invalid").returncode == 2
+    assert run(1, script.parent / "private").returncode != 0
+    for n in (1, 5):
+        result = run(n, tmp_path / str(n))
+        assert result.returncode == 0
+        assert f"--seeds {n} --no-faults --no-audits" in result.stdout
+        assert run(n, tmp_path / str(n)).returncode != 0

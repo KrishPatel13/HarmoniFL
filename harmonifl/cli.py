@@ -14,6 +14,20 @@ def main(argv: list[str] | None = None) -> None:
     d = sub.add_parser("demo", help="quick end-to-end run on a small synthetic network (minutes on a laptop)")
     d.add_argument("--out", default="runs/demo")
     d.add_argument("--seeds", type=int, default=1)
+    live = sub.add_parser("federate", help="start five local hospital processes for a synthetic study")
+    live.add_argument("--out", type=pathlib.Path, default=pathlib.Path("runs/federation"))
+    live.add_argument("--policies", type=pathlib.Path)
+    live.add_argument("--rounds", type=int, default=3)
+    live.add_argument("--device", choices=["cpu", "cuda"], default="cpu")
+    ho = sub.add_parser("holdout", help="compare FedAvg and sequential training on unseen synthetic hospitals")
+    ho.add_argument("--out", default="runs/holdout")
+    ho.add_argument("--seeds", type=int, default=3)
+    ho.add_argument("--extended", action="store_true", help="include pooled, surrogate, shuffled and retention")
+    ho.add_argument("--networks", type=int, default=1)
+    ho.add_argument("--rounds", type=int, default=5)
+    fault = sub.add_parser("faults", help="paired synthetic E8 quality and training noise comparison")
+    fault.add_argument("--out", type=pathlib.Path, default=pathlib.Path("runs/faults"))
+    fault.add_argument("--seeds", type=int, default=5)
     s = sub.add_parser("suite", help="E1-E9 + audits; reuses OUT/network if it already exists")
     s.add_argument("--out", default="runs/suite")
     s.add_argument("--seeds", type=int, default=5)
@@ -40,6 +54,10 @@ def main(argv: list[str] | None = None) -> None:
     pi.add_argument("--overwrite", action="store_true")
     ps = po_sub.add_parser("show", help="validate a policy file and print it with its hash")
     ps.add_argument("file")
+    preview = sub.add_parser("preview", help="interpret a count request without querying patient data")
+    preview.add_argument("question")
+    preview.add_argument("--policy", required=True)
+    preview.add_argument("--epsilon", type=float, default=0.1)
     qy = sub.add_parser("query", help="federated stratified count, answered within each hospital's policy")
     qy.add_argument("--network", required=True)
     qy.add_argument("--group-by", default="age_band,sex", help="comma list of: age_band, sex, died")
@@ -59,6 +77,7 @@ def main(argv: list[str] | None = None) -> None:
     ns.add_argument("--host", default="127.0.0.1", help="0.0.0.0 inside a container")
     ns.add_argument("--policy", default=None, help="default: NETWORK/policies/<hospital>.json, else defaults")
     ns.add_argument("--token", default=None, help="bearer token callers must send (or env HARMONIFL_NODE_TOKEN)")
+    ns.add_argument("--study", help="require local steward approval for this synthetic study description")
     ns.add_argument("--ledger", default=None, help="this hospital's own ledger (default next to its database)")
     co = sub.add_parser("coordinate", help="run a federated study against hospital nodes over HTTP")
     co.add_argument("--nodes", required=True, help='nodes.json: [{"url": ..., "token": ...}, ...]')
@@ -73,6 +92,28 @@ def main(argv: list[str] | None = None) -> None:
     a = p.parse_args(argv)
     if a.cmd == "demo":
         experiments.main_demo(a.out, quick=True, seeds=a.seeds)
+    elif a.cmd == "federate":
+        from .federation import run
+
+        result = run(a.out, a.rounds, a.device, a.policies)
+        for arm, stats in result["results"].items():
+            print(arm, stats)
+        print(f"wrote {a.out}/federation.json")
+    elif a.cmd == "holdout":
+        from .holdout import run_holdout
+
+        if min(a.seeds, a.rounds, a.networks) < 1:
+            p.error("--seeds, --networks and --rounds must be positive")
+        result = run_holdout(pathlib.Path(a.out), a.seeds, a.rounds, a.extended, a.networks)
+        for arm, stats in result["summary"].items():
+            print(arm, stats)
+        print(f"wrote {a.out}/holdout.json")
+    elif a.cmd == "faults":
+        from .fault_study import fault_demo
+
+        if a.seeds < 1:
+            p.error("--seeds must be positive")
+        fault_demo(a.out, a.seeds)
     elif a.cmd == "suite":
         experiments.run_suite(a.out, synth.SynthConfig(), seeds=tuple(range(a.seeds)),
                               audits=not a.no_audits, faults=not a.no_faults, gate=not a.no_gate)
@@ -107,6 +148,12 @@ def main(argv: list[str] | None = None) -> None:
             pol = policy.Policy.load(a.file)
             print(json.dumps(pol.to_dict(), indent=2))
             print(f"valid; sha256 {pol.digest}")
+    elif a.cmd == "preview":
+        import json
+
+        from .intent import suggest
+        from .policy import Policy
+        print(json.dumps(suggest(a.question, Policy.load(a.policy), epsilon=a.epsilon), indent=2))
     elif a.cmd == "query":
         import json
 
@@ -137,10 +184,20 @@ def main(argv: list[str] | None = None) -> None:
         import uvicorn
 
         from .node_service import create_app, from_network
-        node = from_network(a.network, a.hospital, a.policy, a.ledger)
         token = a.token or os.environ.get("HARMONIFL_NODE_TOKEN")
+        if a.host not in ("localhost", "127.0.0.1", "::1") and not (token or "").strip():
+            p.error("Set HARMONIFL_NODE_TOKEN before listening outside loopback")
+        password = os.environ.get("HARMONIFL_STEWARD_PASSWORD", "")
+        if a.study is not None and (not a.study.strip() or a.host != "127.0.0.1" or
+                                    len(password) < 24 or not password.isascii() or not (token or "").strip()):
+            p.error("Steward mode needs loopback, a study, a node token and a random 24+ character ASCII password")
+        node = from_network(a.network, a.hospital, a.policy, a.ledger)
         print(f"hospital {a.hospital} ({node.id}) serving on {a.host}:{a.port}; policy {node.policy.digest[:12]}")
-        uvicorn.run(create_app(node, token), host=a.host, port=a.port, log_level="warning")
+        app = create_app(node, token, study=a.study)
+        if a.study:
+            from .steward import console
+            app.mount("/steward", console({"local": a.study}, node.ledger, node.policy, password))
+        uvicorn.run(app, host=a.host, port=a.port, log_level="warning")
     elif a.cmd == "coordinate":
         import json
 

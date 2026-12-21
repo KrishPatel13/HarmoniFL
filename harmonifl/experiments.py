@@ -206,6 +206,11 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
               epsilons=(1.0, 3.0, 8.0), audits: bool = True, faults: bool = True, gate: bool = True,
               tune: bool = True) -> dict:
     workdir = pathlib.Path(workdir)
+    registry = workdir / "network" / "registry.json"
+    if registry.exists() and (audits or faults):
+        marker = registry.with_name("SOURCE")
+        if not marker.exists() or marker.read_text().strip() != "synthetic":
+            raise ValueError("Use --no-audits --no-faults for external networks")
     synth_cfg = synth_cfg or synth.SynthConfig()
     ledger = Ledger(workdir / "ledger.jsonl")
     all_infos, gates, frames, _ = prepare(workdir / "network", synth_cfg)
