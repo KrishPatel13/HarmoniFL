@@ -137,8 +137,10 @@ def main(argv: list[str] | None = None) -> None:
         import uvicorn
 
         from .node_service import create_app, from_network
-        node = from_network(a.network, a.hospital, a.policy, a.ledger)
         token = a.token or os.environ.get("HARMONIFL_NODE_TOKEN")
+        if a.host not in ("localhost", "127.0.0.1", "::1") and not (token or "").strip():
+            p.error("Set HARMONIFL_NODE_TOKEN before listening outside loopback")
+        node = from_network(a.network, a.hospital, a.policy, a.ledger)
         print(f"hospital {a.hospital} ({node.id}) serving on {a.host}:{a.port}; policy {node.policy.digest[:12]}")
         uvicorn.run(create_app(node, token), host=a.host, port=a.port, log_level="warning")
     elif a.cmd == "coordinate":
