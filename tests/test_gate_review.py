@@ -1,5 +1,10 @@
 import pytest
-from scripts.gate_review import describe, sweep
+from pathlib import Path
+from runpy import run_path
+
+_script = run_path(str(Path(__file__).resolve().parents[1] / "scripts/gate_review.py"))
+describe = _script["describe"]
+sweep = _script["sweep"]
 
 
 def test_failures_and_tradeoff():
