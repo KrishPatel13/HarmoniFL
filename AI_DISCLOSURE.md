@@ -14,6 +14,10 @@ This project was developed with substantial help from a generative AI assistant 
 - It never accessed, processed or saw credentialed PhysioNet data (eICU-CRD or MIMIC). It worked only with code, synthetic data and aggregate outputs. Credentialed runs are done by credentialed team members on their own machines.
 - It did not make decisions for the team about scope, topics or ownership.
 
+## Hospital holdout experiment
+
+OpenAI Codex helped implement and test the sequential training mode, the synthetic hospital holdout experiment and the unmapped lab code fix. It ran the synthetic comparison and drafted the accompanying documentation. Only code and synthetic fixtures were used for this work.
+
 ## The team's responsibilities
 
 - Verify every reference before citing it; some figures in the research summaries came from secondary sources.

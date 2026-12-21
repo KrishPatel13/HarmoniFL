@@ -1,8 +1,9 @@
 """Hierarchical federated learning: hospital -> region -> national.
 
-Modes (experiments E1-E7):
+Modes:
   local    each hospital trains alone (E1)
   central  pooled data, the non-private upper bound (E2)
+  sequential  one shared model visits hospitals in list order (synthetic holdout experiment)
   flat     FedAvg, every hospital reports to the national coordinator (E3)
   hier     hospitals aggregate within their region, regions within the nation (E4-E7)
 
@@ -44,7 +45,7 @@ def _seed(*parts) -> int:
 
 @dataclass
 class FLConfig:
-    mode: str = "hier"                 # local | central | flat | hier
+    mode: str = "hier"                 # local | central | flat | hier | sequential
     model: str = "logreg"              # logreg | mlp
     rounds: int = 30                   # national rounds
     region_rounds: int = 1             # regional rounds per national round (HierFAVG tau_2)
@@ -188,7 +189,7 @@ def local_train(node: Node, w: np.ndarray, cfg: FLConfig, round_seed: int) -> np
 
 # ------------------------------------------------------------------------------ topology
 def make_groups(nodes: list[Node], cfg: FLConfig) -> dict[str, list[Node]]:
-    if cfg.mode in ("flat", "central"):
+    if cfg.mode in ("flat", "central", "sequential"):
         return {"national": list(nodes)}
     if cfg.mode == "local":
         return {n.id: [n] for n in nodes}
@@ -236,6 +237,11 @@ def _aggregate(members: list[Node], vectors: dict[str, np.ndarray], context: byt
 
 
 def run(nodes: list[Node], cfg: FLConfig) -> RunResult:
+    if cfg.mode == "sequential":
+        if cfg.secagg != "none" or cfg.dp is not None or cfg.region_rounds != 1:
+            raise ValueError("Sequential simulation requires no SecAgg, no DP and one regional round")
+        if cfg.rounds < 1 or not nodes or len({n.id for n in nodes}) != len(nodes):
+            raise ValueError("Sequential training needs positive rounds and distinct hospitals")
     t0 = time.time()
     groups = make_groups(nodes, cfg)
     if cfg.mode == "local":  # no collaboration at all, not even shared normalisation statistics
@@ -254,6 +260,21 @@ def run(nodes: list[Node], cfg: FLConfig) -> RunResult:
         return res
     if cfg.mode == "local":
         return _run_local(nodes, cfg, w0, t0)
+
+    if cfg.mode == "sequential":
+        # Each site starts from the previous site's weights. Match flat FedAvg's
+        # per-site shuffle seeds so changing visit order does not change minibatches.
+        w, best = w0, (np.inf, 0, w0)
+        history = []
+        for r in range(cfg.rounds):
+            for n in nodes:
+                w = local_train(n, w, cfg, round_seed=_seed(cfg.seed, r, 0, n.id))
+            val = _federated_val_loss(nodes, cfg, w)
+            history.append({"round": r + 1, "val_loss": val})
+            if val < best[0] or not cfg.select_best:
+                best = (val, r + 1, w.copy())
+        return RunResult(cfg, best[2], best[1], history, {"sequence": [n.id for n in nodes]},
+                         norm=norm, seconds=time.time() - t0)
 
     _setup_dp(nodes, cfg)
     regional_secure = cfg.secagg in ("regional", "all")

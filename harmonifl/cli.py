@@ -14,6 +14,10 @@ def main(argv: list[str] | None = None) -> None:
     d = sub.add_parser("demo", help="quick end-to-end run on a small synthetic network (minutes on a laptop)")
     d.add_argument("--out", default="runs/demo")
     d.add_argument("--seeds", type=int, default=1)
+    ho = sub.add_parser("holdout", help="compare FedAvg and sequential training on unseen synthetic hospitals")
+    ho.add_argument("--out", default="runs/holdout")
+    ho.add_argument("--seeds", type=int, default=3)
+    ho.add_argument("--rounds", type=int, default=5)
     s = sub.add_parser("suite", help="E1-E9 + audits; reuses OUT/network if it already exists")
     s.add_argument("--out", default="runs/suite")
     s.add_argument("--seeds", type=int, default=5)
@@ -36,6 +40,15 @@ def main(argv: list[str] | None = None) -> None:
     a = p.parse_args(argv)
     if a.cmd == "demo":
         experiments.main_demo(a.out, quick=True, seeds=a.seeds)
+    elif a.cmd == "holdout":
+        from .holdout import run_holdout
+
+        if min(a.seeds, a.rounds) < 1:
+            p.error("--seeds and --rounds must be positive")
+        result = run_holdout(pathlib.Path(a.out), a.seeds, a.rounds)
+        for arm, stats in result["summary"].items():
+            print(arm, stats)
+        print(f"wrote {a.out}/holdout.json")
     elif a.cmd == "suite":
         experiments.run_suite(a.out, synth.SynthConfig(), seeds=tuple(range(a.seeds)),
                               audits=not a.no_audits, faults=not a.no_faults, gate=not a.no_gate)

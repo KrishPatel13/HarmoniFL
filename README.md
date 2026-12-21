@@ -56,7 +56,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 29 tests, ~2 min on a laptop
+pytest -q                                   # run the test suite
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 ```
@@ -68,6 +68,7 @@ No GPU or cluster is needed.
 | Command | What it does |
 |---|---|
 | `harmonifl demo --out DIR [--seeds N]` | Quick end-to-end run on a small synthetic network |
+| `harmonifl holdout --out DIR [--seeds N] [--rounds N]` | [Test on unseen synthetic hospitals](docs/17-hospital-holdout.md) with FedAvg and two sequential orders |
 | `harmonifl suite --out DIR [--seeds N] [--no-audits] [--no-faults] [--no-gate]` | All experiments E1–E11 plus audits |
 | `harmonifl harmonize-eicu --eicu-dir DIR --out DIR [--min-stays N]` | Real eICU or the open demo → one OMOP database per hospital (**your machine only**) |
 | `harmonifl crosssite-check --eicu-dir DIR` | One number: patients with stays at more than one hospital |
