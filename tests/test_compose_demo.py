@@ -1,7 +1,10 @@
 import json
 from pathlib import Path
 import yaml
-from scripts.compose_demo import prepare
+from runpy import run_path
+
+_script = run_path(str(Path(__file__).resolve().parents[1] / "scripts/compose_demo.py"))
+prepare = _script["prepare"]
 
 
 def test_isolated_demo(tmp_path):
