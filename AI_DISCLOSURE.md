@@ -18,6 +18,10 @@ This project was developed with substantial help from a generative AI assistant 
 
 OpenAI Codex helped implement and test the sequential training mode, the synthetic hospital holdout experiment and the unmapped lab code fix. It ran the synthetic comparison and drafted the accompanying documentation. Only code and synthetic fixtures were used for this work.
 
+## Course branch
+
+OpenAI Codex also helped implement the separate workers, policy and consent rules, the quality and privacy experiments, CDS input validation, tests and packaging. It ran synthetic CPU experiments and drafted the report, proposal, runbook, interactive presentation and PDF. It did not access credentialed data. The team must verify the analyses and understand the implementation before presenting or submitting it.
+
 ## The team's responsibilities
 
 - Verify every reference before citing it; some figures in the research summaries came from secondary sources.

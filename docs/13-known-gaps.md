@@ -1,4 +1,20 @@
-# 13. Known gaps and limitations
+# Current limitations and issue status
+
+See the [course report](course/report.md) for measured results and scope. The checklist below records the starting version.
+
+| Area | Course branch status |
+|---|---|
+| Separate processes | Five policy-controlled processes and loopback TCP demonstrated. A CPU Dockerfile is included. Real hospital networks, CUDA execution and Docker execution remain unvalidated. |
+| Consent and release | Purpose-specific local opt-in, eligibility or noisy count, blocked export and release limits in the worker demo. No full policy language, formal institutional compliance proof or production identity service. |
+| Quality checks | Simulated masked reference sum in the suite, flags only, unmapped code handling fixed. The process demo runs local checks only. |
+| Fault study | Five training seeds, matched clean test sites, intercept calibration, separate DP-SGD arm. Exclusion reduced AUROC. |
+| Transfer | Six methods and 450 synthetic fits, held-out sites excluded. The small live demo performed below chance. |
+| CDS | Explicit ICU encounter, matched subject, minimum time and age, observation filtering tested on synthetic requests. No real EHR or clinical validation. |
+| Vocabularies | Local IDs remain the default. No licensed Athena dataset was supplied. |
+| Privacy and operations | No end-to-end DP, production transport, recovery from lost workers, clinical approval or administrator console. |
+| Real data | No credentialed patient data used. Real-site generalization and applicability remain unknown. |
+
+## Original implementation checklist
 
 Be upfront about these in reports, meetings and the oral defence. Each links to where it is discussed.
 

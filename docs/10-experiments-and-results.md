@@ -1,3 +1,5 @@
+> Historical design notes. See the current [course report](course/report.md), [proposal](course/proposal.md) and [demo instructions](course/runbook.md).
+
 # 10. Experiments and results
 
 > All numbers here come from a **synthetic, eICU-shaped network of 15 hospitals** (3 seeds). They show that the software works and how the pieces trade off. They are not clinical evidence.

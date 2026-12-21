@@ -1,3 +1,5 @@
+> Historical design notes. See the current [course report](course/report.md), [proposal](course/proposal.md) and [demo instructions](course/runbook.md).
+
 # 11. Decision support: the HL7 CDS Hooks risk card
 
 ## What it does

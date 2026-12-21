@@ -94,3 +94,28 @@ def test_fault_study_matches_evaluation_sites(monkeypatch, network, frames, tmp_
     assert len(result["rows"]) == len(ledger.entries()) == 8
     assert all(np.isfinite(row["brier"]) for row in result["rows"])
     assert ledger.verify()
+
+
+def test_export_requires_every_permission(hospital):
+    from itertools import product
+
+    site = policy.LocalStudy(hospital)
+    # Check all combinations of quality, participation, export permission,
+    # minimum cohort size and remaining update allowance.
+    for gates in product([False, True], repeat=5):
+        quality, train, export, enough, budget = gates
+        site.quality = quality
+        site.policy = site.policy.model_copy(update={
+            "train": train, "export_weights": export, "minimum": site.node.n() + int(not enough),
+            "max_updates": int(budget)})
+        assert site._allow("fit") == all(gates)
+
+
+def test_external_registry_cannot_trigger_synthetic_audit_or_faults(tmp_path):
+    home = tmp_path / "network"
+    home.mkdir()
+    (home / "registry.json").write_text("must not be read")
+    (home / "SOURCE").write_text("eicu")
+    for audits, faults in [(True, False), (False, True)]:
+        with pytest.raises(ValueError, match="external networks"):
+            experiments.run_suite(tmp_path, audits=audits, faults=faults)

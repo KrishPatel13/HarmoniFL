@@ -171,8 +171,13 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
     if not seeds:
         raise ValueError("At least one seed is required")
     network = workdir / "network"
-    if (network / "registry.json").exists() and (not (network / "SOURCE").exists() or
-                                                 (network / "SOURCE").read_text().strip() != "synthetic"):
+    def external(path):
+        marker = path / "SOURCE"
+        return (path / "registry.json").exists() and (not marker.is_file() or marker.read_text().strip() != "synthetic")
+
+    if external(workdir / "proxy_network"):
+        raise ValueError("The tuning proxy must be synthetic")
+    if external(network):
         if audits or faults:
             raise ValueError("Use --no-faults --no-audits for external networks.")
     all_infos, gates, frames, _ = prepare(network, synth_cfg)

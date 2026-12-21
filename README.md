@@ -1,26 +1,28 @@
 # HarmoniFL
 
-**Hospitals that can't share patient data train one model together, with privacy a review board can check.**
+**Does the order of hospitals change predictions at a new hospital?**
 
-HarmoniFL is a standards-first, privacy-audited, hierarchical federated learning system for ICU risk prediction. It is a health informatics course project (CS792/HLTH612, University of Waterloo, Winter 2027). ICU mortality on eICU-CRD is the first test case.
+CS 792 / HLTH 612 · University of Waterloo · Winter 2027
 
-> **Status:** a working end-to-end **simulation** on synthetic, eICU-shaped data (15 hospitals, no real patients), with the hospital-side parts built. It is not a deployed system, and its numbers are not clinical evidence. See [what's real and what isn't](docs/04-architecture.md#whats-real-today-and-what-isnt).
+[Technical report](docs/course/report.md) · [Presentation PDF](docs/course/HarmoniFL.pdf) · [Live demo and installation](docs/course/runbook.md) · [Proposal](docs/course/proposal.md) · [AI disclosure](AI_DISCLOSURE.md)
 
-## Why
+The project moves an ICU model between simulated hospitals. Each worker checks local permissions before exchanging weights. A separate evaluation rotates the hospital excluded from training. All reported results use generated patients. No model is suitable for clinical use.
 
-- One hospital rarely has enough patients to train a good model; on our synthetic network, hospitals training alone averaged 0.65 AUROC and the worst scored 0.49 (a coin flip).
-- Pooling data is slow or impossible under privacy law (PHIPA, HIPAA, GDPR).
-- Federated learning rarely leaves the lab, because hospitals record data differently, FL alone isn't private, and privacy claims are rarely checkable.
+## Course version
 
-HarmoniFL answers each of those objections:
-
-| Objection | Answer |
+| Run | What it demonstrates |
 |---|---|
-| "Our codes and units differ" | Each hospital converts eICU tables or FHIR R4 to **OMOP CDM 5.4** with LOINC and UCUM |
-| "Is their data any good?" | A **data-quality gate** runs inside each hospital before it may join |
-| "Could someone rebuild our patients?" | **Patient-level DP-SGD**, **per-tier secure aggregation**, and **attacks we run against ourselves** |
-| "Show us what was released" | A **hash-chained privacy ledger** and a generated privacy statement |
-| "Who would use it?" | An **HL7 CDS Hooks** risk card inside the EHR |
+| `harmonifl federate --out runs/live` | Five hospital processes with individual databases, synthetic consent, [policies](harmonifl/demo_policies.json) and release decisions |
+| `harmonifl holdout --extended --networks 3 --seeds 5 --rounds 5 --out runs/study` | Sequential order, retention, FedAvg, pooled training and synthetic feature sharing |
+| `harmonifl faults --seeds 5 --out runs/faults` | Controlled quality faults, site exclusion and local training noise |
+
+Across 75 paired comparisons, reversing hospital order changed AUROC by 0.023 on average in absolute terms. Forward order won 37 pairs. Removing all four faulty sites reduced mean AUROC from 0.787 to 0.771 in a separate experiment. The live worker demo scored below chance and illustrates the limitations of this setup.
+
+Open `docs/course/demo.html` locally for the interactive slides. The [runbook](docs/course/runbook.md) explains how to reproduce the numbers and present the live demonstration.
+
+## Additional hierarchical simulation
+
+The original E1–E11 harness uses a different evaluation design. Its held-out patients come from participating hospitals. The hierarchy, secure aggregation and local DP-SGD in this simulation do not apply to the sequential worker protocol. Model weights can expose information. The local training accountant excludes preprocessing, validation and repeated releases.
 
 ## How it works
 
@@ -35,9 +37,9 @@ flowchart LR
   L --> K[CDS Hooks risk card]
 ```
 
-Full walkthrough: [docs/05-pipeline.md](docs/05-pipeline.md).
+See the original design at [docs/05-pipeline.md](docs/05-pipeline.md).
 
-## Headline results (synthetic, 3 seeds)
+## Original within-hospital results (synthetic, 3 seeds)
 
 | Arm | AUROC | Worst-hospital AUROC |
 |---|---|---|
@@ -118,14 +120,14 @@ No GPU or cluster is needed.
 | 14 | [Meetings and next steps](docs/14-meetings-and-next-steps.md) | Team topics, pitch, notes from Helen, plan |
 | 15 | [Project log](docs/15-project-log.md) | How the project was built, step by step |
 | 16 | [Glossary](docs/16-glossary.md) | Terms |
-| — | [Course documents](docs/course/) | Proposal draft and term kit |
+| — | [Course documents](docs/course/) | Report, proposal, runbook and presentations |
 | — | [Demo results](docs/results/) | Full results and generated privacy statement |
 
 ## Repository layout
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                29 tests (pytest)
+tests/                automated tests (pytest)
 scripts/              real-eICU runbook, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 pyproject.toml        dependencies and the `harmonifl` command
@@ -137,4 +139,4 @@ Never commit data, never send credentialed rows or anything derived from them to
 
 ## AI assistance
 
-Substantial parts of the code, documentation and research summaries were produced with an AI assistant (Claude). See [AI_DISCLOSURE.md](AI_DISCLOSURE.md).
+Substantial parts of the code, documentation and research summaries were produced with AI assistants (Claude and OpenAI Codex). See [AI_DISCLOSURE.md](AI_DISCLOSURE.md).

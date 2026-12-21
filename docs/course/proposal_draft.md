@@ -1,3 +1,5 @@
+> Historical design notes. See the current [course report](report.md), [proposal](proposal.md) and [demo instructions](runbook.md).
+
 # HarmoniFL: a standards-first, privacy-audited hospital federation for ICU risk prediction
 
 Dec 9, 2026 · Shaik Salman Basha
@@ -49,7 +51,7 @@ Each building block exists on its own. FL with differential privacy on eICU was 
 
 ## Approach 1: data, terminologies and standards
 
-**Data.** The main dataset is eICU-CRD v2.0 (Pollard et al., 2018): about 200,000 ICU stays from 208 US hospitals in 2014–2015. Its hospital table records region, teaching status and bed size. Development and the public repository use only open data: the eICU demo, MIMIC-IV demo (raw, FHIR and OMOP versions) and a synthetic generator with eICU's schema. Every team member holds individual PhysioNet credentials.
+**Data.** The main dataset is eICU-CRD v2.0 (Pollard et al., 2018): about 200,000 ICU stays from 208 US hospitals in 2014–2015. Its hospital table records region, teaching status and bed size. Development and the public repository use only open data: the eICU demo, MIMIC-IV demo (raw, FHIR and OMOP versions) and a synthetic generator with eICU's schema. Individual credentials would be needed for any controlled-data work.
 
 **Cohort.** Adults (18 or older), first ICU stay of at least 24 hours, known discharge status. The label is death in hospital. Features are 11 labs and 7 vital signs from the first 24 hours, plus age and sex. Discharge-coded diagnoses are excluded because they leak the outcome.
 

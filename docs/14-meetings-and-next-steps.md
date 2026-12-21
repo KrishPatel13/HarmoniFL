@@ -1,3 +1,5 @@
+> Historical design notes. See the current [course report](course/report.md), [proposal](course/proposal.md) and [demo instructions](course/runbook.md).
+
 # 14. Meetings, team topics and next steps
 
 ## Team

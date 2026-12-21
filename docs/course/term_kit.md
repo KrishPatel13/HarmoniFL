@@ -1,3 +1,5 @@
+> Historical design notes. See the current [course report](report.md), [proposal](proposal.md) and [demo instructions](runbook.md).
+
 # CS792 term kit: HarmoniFL
 
 Dec 9, 2026 · Shaik Salman Basha
