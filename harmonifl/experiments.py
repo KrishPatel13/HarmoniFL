@@ -315,7 +315,15 @@ def run_e12(infos, frames, ledger: Ledger, epsilons=(1.0, 3.0, 8.0), seeds=(0,),
     number of SGD rounds), so each seed also runs a reference arm with the same trainer on the
     pooled *real* training rows and no privacy. E12 vs its reference isolates the cost of DP
     synthesis; E12 vs E7 mixes the data route with the trainer and must be read with that caveat.
+
+    Two synthesizers run at every epsilon with the same noise: class-conditional one-way marginals
+    (`dpsynth.release`) and pairwise marginals on a fixed public tree (`dpsynth.release_tree`).
     """
+    tree = dpsynth.public_tree(cohort.FEATURES)
+    generators = (
+        ("E12 DP synthetic data", "e12", "analytic Gaussian on class-conditional one-way marginals", dpsynth.release),
+        ("E12 tree DP synthetic data", "e12-tree", "analytic Gaussian on pairwise marginals of a fixed public tree",
+         lambda X, y, eps, d, rng: dpsynth.release_tree(X, y, tree, eps, d, rng)))
     rows = []
     for seed in seeds:
         t0 = time.time()
@@ -323,12 +331,16 @@ def run_e12(infos, frames, ledger: Ledger, epsilons=(1.0, 3.0, 8.0), seeds=(0,),
         norm = fl.federated_normalization(nodes, {"all": nodes}, use_secagg=True)
         X_real = np.vstack([n.X["train"].numpy() for n in nodes])
         y_real = np.concatenate([n.y["train"] for n in nodes])
-        no_noise = [dpsynth.release(n.X["train"].numpy(), n.y["train"], None, delta,
-                                    np.random.default_rng(fl._seed("e12-ref", seed, n.id))) for n in nodes]
+        no_noise = {tag: [gen(n.X["train"].numpy(), n.y["train"], None, delta,
+                              np.random.default_rng(fl._seed(f"{tag}-ref", seed, n.id))) for n in nodes]
+                    for _, tag, _, gen in generators}
         refs = (("E12 reference: pooled real data, same trainer, no privacy", X_real, y_real),
                 ("E12 reference: pooled real data binned like E12, no privacy", dpsynth.binned(X_real), y_real),
                 ("E12 reference: same generator, no noise, no privacy",
-                 np.vstack([r.X for r in no_noise]), np.concatenate([r.y for r in no_noise])))
+                 np.vstack([r.X for r in no_noise["e12"]]), np.concatenate([r.y for r in no_noise["e12"]])),
+                ("E12 reference: tree generator, no noise, no privacy",
+                 np.vstack([r.X for r in no_noise["e12-tree"]]),
+                 np.concatenate([r.y for r in no_noise["e12-tree"]])))
         for name, X_fit, y_fit in refs:
             res = fl.RunResult(replace(BASE, mode="central", seed=seed), dpsynth.fit_logreg(X_fit, y_fit), 0,
                                norm=norm)
@@ -340,33 +352,33 @@ def run_e12(infos, frames, ledger: Ledger, epsilons=(1.0, 3.0, 8.0), seeds=(0,),
                           aggregation="raw rows would have to leave every hospital", epsilon_max=None)
             print(f"  {name[:42]:42s} seed {seed}: AUROC {rows[-1]['auroc']:.3f}", flush=True)
         for eps in epsilons:
-            t0 = time.time()
             nodes = _nodes(infos, frames)
             norm = fl.federated_normalization(nodes, {"all": nodes}, use_secagg=True)
-            releases = []
-            for n in nodes:
-                rel = dpsynth.release(n.X["train"].numpy(), n.y["train"], eps, delta,
-                                      np.random.default_rng(fl._seed("e12", seed, eps, n.id)))
-                releases.append(rel)
-                ledger.append("synthetic_release", hospital=n.id, epsilon=eps, delta=delta,
-                              mechanism="analytic Gaussian on class-conditional one-way marginals",
-                              unit_of_privacy="patient (first ICU stay)", sensitivity_l2=rel.sensitivity,
-                              noise_multiplier=rel.noise_multiplier, synthetic_rows=int(len(rel.y)),
-                              upload_bytes=rel.upload_bytes)
-            cfg = replace(BASE, mode="central", seed=seed)
-            res = fl.RunResult(cfg, dpsynth.fit_pooled(releases), 0, epsilons={n.id: eps for n in nodes},
-                               bytes_up={n.id: r.upload_bytes for n, r in zip(nodes, releases)}, norm=norm)
-            _recalibrate(nodes, res)
-            res.seconds = time.time() - t0
-            name = f"E12 DP synthetic data, pooled eps={eps:g}"
-            rows.append({**_row(name, res, fl.evaluate(nodes, res)), "seed": seed, "lr": None})
-            ledger.append("model_release", artifact_id=f"{name} seed{seed}", mode="pooled DP synthetic data",
-                          aggregation="synthetic rows uploaded once per hospital", mechanism="dp_synthetic",
-                          epsilon_max=eps, delta=delta, unit_of_privacy="patient (first ICU stay)",
-                          accountant="analytic Gaussian mechanism (Balle & Wang 2018), single release",
-                          noise_multiplier=releases[0].noise_multiplier, sensitivity_l2=releases[0].sensitivity,
-                          recalibration=getattr(res, "recalibration", None))
-            print(f"  {name:42s} seed {seed}: AUROC {rows[-1]['auroc']:.3f}", flush=True)
+            for label, tag, mechanism, gen in generators:
+                t0 = time.time()
+                releases = []
+                for n in nodes:
+                    rel = gen(n.X["train"].numpy(), n.y["train"], eps, delta,
+                              np.random.default_rng(fl._seed(tag, seed, eps, n.id)))
+                    releases.append(rel)
+                    ledger.append("synthetic_release", hospital=n.id, epsilon=eps, delta=delta, mechanism=mechanism,
+                                  unit_of_privacy="patient (first ICU stay)", sensitivity_l2=rel.sensitivity,
+                                  noise_multiplier=rel.noise_multiplier, synthetic_rows=int(len(rel.y)),
+                                  upload_bytes=rel.upload_bytes)
+                cfg = replace(BASE, mode="central", seed=seed)
+                res = fl.RunResult(cfg, dpsynth.fit_pooled(releases), 0, epsilons={n.id: eps for n in nodes},
+                                   bytes_up={n.id: r.upload_bytes for n, r in zip(nodes, releases)}, norm=norm)
+                _recalibrate(nodes, res)
+                res.seconds = time.time() - t0
+                name = f"{label}, pooled eps={eps:g}"
+                rows.append({**_row(name, res, fl.evaluate(nodes, res)), "seed": seed, "lr": None})
+                ledger.append("model_release", artifact_id=f"{name} seed{seed}", mode="pooled DP synthetic data",
+                              aggregation="synthetic rows uploaded once per hospital", mechanism="dp_synthetic",
+                              epsilon_max=eps, delta=delta, unit_of_privacy="patient (first ICU stay)",
+                              accountant="analytic Gaussian mechanism (Balle & Wang 2018), single release",
+                              noise_multiplier=releases[0].noise_multiplier, sensitivity_l2=releases[0].sensitivity,
+                              recalibration=getattr(res, "recalibration", None))
+                print(f"  {name:42s} seed {seed}: AUROC {rows[-1]['auroc']:.3f}", flush=True)
     return rows
 
 

@@ -83,4 +83,5 @@ Documentation for every step, pushed to GitHub with 32 issues in six milestones.
 - In-process secure aggregation survives dropped hospitals: double masking with Shamir shares of each hospital's key and self-mask seed (#10; over HTTP next).
 - The same recovery over HTTP: a share round (shares encrypted to each holder under a second key pair per node) and a reveal round; a node shut down mid-round leaves the exact sum of the others (#10).
 - Mutual TLS between hospital nodes and the coordinator: `harmonifl pki init` issues a local CA's certificates; a node answers only the coordinator's certificate, and the coordinator only nodes of its own network (#9).
-- 61 tests pass.
+- E12's second synthesizer: pairwise marginals on a fixed public tree, at the same √75 sensitivity and noise as the first. Without noise it ranks as well and is better calibrated; under DP on the small network the class-conditional one ranks better (#18).
+- 66 tests pass.

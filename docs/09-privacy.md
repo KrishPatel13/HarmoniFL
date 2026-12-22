@@ -80,7 +80,7 @@ How to read these:
 
 ## DP synthetic data (E12)
 
-In E12 each hospital releases one synthetic copy of its training patients. The counts behind it (per class, per feature bin) get Gaussian noise from the analytic Gaussian mechanism with L2 sensitivity √75 (one patient touches one bin of each of 74 features plus one class count), so each hospital's release is (ε, δ)-DP at the patient level. Training on the synthetic rows is post-processing. See [docs/19](19-synthetic-vs-federated.md).
+In E12 each hospital releases one synthetic copy of its training patients. The counts behind it (per class, per feature bin) get Gaussian noise from the analytic Gaussian mechanism with L2 sensitivity √75 (one patient touches one bin of each of 74 features plus one class count), so each hospital's release is (ε, δ)-DP at the patient level. Training on the synthetic rows is post-processing. The second synthesizer (pairwise marginals on a fixed public tree) measures a different set of tables: the class counts plus one table per feature against its parent in the tree. A patient again touches 75 cells, so the sensitivity is √75 and the noise at a given ε is the same. The tree is built from the feature names alone, so choosing it costs no budget. See [docs/19](19-synthetic-vs-federated.md).
 
 ## Hospital policies
 

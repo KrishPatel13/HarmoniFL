@@ -21,7 +21,28 @@ All three are evaluated the same way: intercept recalibration on the hospitals' 
 5. Rows are then sampled per class, each feature drawn independently from its noisy marginal and set to the bin centre (a naive-Bayes generator). The number of rows is the noisy class count.
 6. The network pools every hospital's synthetic rows and fits one logistic regression. Everything after step 4 is post-processing, so it costs no extra privacy.
 
-The ledger records one `synthetic_release` per hospital (ε, δ, mechanism, sensitivity, noise multiplier, rows, bytes) and a `model_release` for the trained model; the privacy statement lists them.
+The ledger records one `synthetic_release` per hospital and synthesizer (ε, δ, mechanism, sensitivity, noise multiplier, rows, bytes) and a `model_release` for the trained model; the privacy statement lists them.
+
+### A second synthesizer: pairwise marginals on a fixed public tree
+
+E12 also runs `release_tree` at every ε. It works like MST (McKenna, Miklau & Sheldon 2021), with one difference: the tree is fixed in advance from the feature names, so no privacy budget is spent choosing it.
+
+```
+outcome ─┬─ age, sex
+         └─ <m>_mean (18 measurements) ─┬─ <m>_min
+                                         ├─ <m>_max
+                                         └─ <m>_missing
+```
+
+1. Same public bins as above.
+2. The hospital counts its patients per class. Then, for each feature, it builds a 2-way table of that feature against its parent in the tree. That's 2 × 5 cells for the 20 features under the outcome and 5 × 5 for the 54 under a mean.
+3. One patient adds 1 to one class count and 1 to one cell of each of the 74 tables. So the **L2 sensitivity is √75 again**, and at a given ε the noise per count is exactly the same as for the first synthesizer.
+4. Rows are sampled down the tree. The outcome comes from the noisy class counts. Each feature then comes from its noisy table, given the value already drawn for its parent.
+5. Each noisy table becomes conditional probabilities on its own (clipped at 0, plus 0.5, normalised). MST's Private-PGM step, which makes overlapping noisy tables agree, is left out.
+
+What this keeps: the mean, min, max and missing flag of one measurement move together, as in the real rows. What it doesn't: measurements are still independent of each other given the outcome. Min, max and the missing flag only tell you about the outcome through their mean.
+
+The two synthesizers are alternatives: a hospital would release one of them. The simulator runs both as separate arms, the same way E7 runs three values of ε.
 
 ## Read the comparison carefully
 
@@ -55,10 +76,36 @@ What it shows:
 
 So on this synthetic network: if you need good *ranking* at ε ≥ 3, DP synthetic data is competitive; if you need trustworthy *probabilities*, or ε near 1, federated learning is better. Whether the ranking result survives on real eICU, with richer dependencies between features, is the real question.
 
+## Tree vs class-conditional synthesizer (small synthetic network, 2 seeds)
+
+This comparison uses the `harmonifl build-synthetic --small` network: 6 hospitals with 83–249 training patients each, 2–28 of whom died. Both synthesizers run on the same splits and seeds, and E12's trainer is used throughout. This is a different, smaller network from the table above, so compare rows only within this table.
+
+| Arm | ε per hospital | AUROC | Worst hospital | Cal. slope | Cal. in the large | Brier |
+|---|---|---|---|---|---|---|
+| E12 reference: pooled real data, E12's trainer | — | 0.786 | 0.840 | 0.56 | −0.13 | 0.072 |
+| E12 reference: pooled real data binned like E12 | — | 0.759 | 0.790 | 0.48 | −0.08 | 0.074 |
+| E12 reference: class-conditional generator, no noise | — | 0.857 ± 0.007 | 0.835 | 0.14 | −1.01 | 0.104 |
+| E12 reference: tree generator, no noise | — | 0.855 ± 0.017 | 0.828 | 0.28 | −0.75 | 0.090 |
+| **Class-conditional** DP synthetic data | 1 | 0.626 ± 0.067 | 0.662 | 0.14 | −0.30 | 0.097 |
+| **Tree** DP synthetic data | 1 | 0.663 ± 0.035 | 0.632 | 0.20 | −0.39 | 0.099 |
+| **Class-conditional** DP synthetic data | 3 | 0.801 ± 0.006 | 0.732 | 0.20 | −0.54 | 0.099 |
+| **Tree** DP synthetic data | 3 | 0.671 ± 0.169 | 0.568 | 0.22 | −0.19 | 0.089 |
+| **Class-conditional** DP synthetic data | 8 | 0.854 ± 0.028 | 0.813 | 0.19 | −1.39 | 0.106 |
+| **Tree** DP synthetic data | 8 | 0.820 ± 0.023 | 0.777 | 0.25 | −1.19 | 0.104 |
+
+What it shows:
+
+- **Without noise, the tree generator ranks just as well (0.855 vs 0.857) and is better calibrated** (slope 0.28 vs 0.14, Brier 0.090 vs 0.104). In the class-conditional generator's rows, a measurement's mean, min and max each carry the outcome signal independently. A model trained on those rows counts the same evidence three times, so its probabilities come out too extreme. In the tree's rows, min, max and the missing flag depend on the outcome only through their mean, so each measurement counts once.
+- **Keeping the within-measurement correlations doesn't remove the advantage over training on real rows** (0.855–0.857 vs 0.786). So that advantage most likely comes from what both generators still share: measurements are independent of each other given the outcome, on a network where one latent severity score drives every measurement.
+- **Under DP, the tree generator is no better on this network, and it's less stable.** At ε = 8 it scores 0.820 vs 0.854. At ε = 3 it ranges from 0.79 to 0.55 across the two seeds. Both get the same noise per count (std ≈ 12 at ε = 3), but the tree puts the outcome into only 20 of its 74 tables, against all 74 for the class-conditional synthesizer. So it has fewer independent noisy looks at the outcome to average over. Its 5 × 5 tables also spread each hospital's few patients over more cells.
+- **Calibration stays the synthetic route's weak point with either synthesizer.** With noise, the slopes are 0.14–0.25 (1 is ideal).
+
+These hospitals are tiny. At ε ≤ 3, noise of std ≈ 12 or more per count swamps their 2–28 training deaths: a hospital's synthetic death count can come out as 0 or as 50. Two seeds show a direction, not a ranking. Automation queue item 5 reruns E12 with 5 seeds.
+
 
 ## Limits
 
-- The generator keeps each feature's distribution per outcome class but **ignores correlations between features**. A pairwise-marginal (tree) synthesizer is the next step (automation queue item 4).
+- The class-conditional generator keeps each feature's distribution per outcome class but **ignores correlations between features**. The tree generator keeps those within a measurement but still treats measurements as independent given the outcome. Its tree is fixed by hand from the feature names rather than chosen from data (MST spends budget to choose it), and it skips MST's Private-PGM step, so its overlapping noisy tables don't have to agree.
 - Values are bin centres, so within-bin detail is lost.
 - The synthetic network's outcome depends on one latent severity score that drives many features. That makes a naive-Bayes generator look better here than it would on real eICU, where dependencies are richer. Treat these numbers as a check that the route works, not as evidence about real hospitals.
 - ε covers the one release per hospital. Feature scaling (secure-aggregated, not DP) and validation-based recalibration are outside it, as for the other arms.
@@ -67,8 +114,8 @@ So on this synthetic network: if you need good *ranking* at ε ≥ 3, DP synthet
 ## Run it
 
 ```bash
-harmonifl demo --out runs/demo                  # includes E12 at eps 1, 3, 8
+harmonifl demo --out runs/demo                  # includes E12 at eps 1, 3, 8, both synthesizers
 harmonifl suite --out runs/suite --no-synthetic # skip it
 ```
 
-Tests: `tests/test_dpsynth.py` checks the noise calibration against the analytic bound, the sensitivity of one patient, determinism, the post-processing, and the ledger entries.
+Tests: `tests/test_dpsynth.py` checks the noise calibration against the analytic bound, the sensitivity of one patient, determinism, the post-processing, and the ledger entries. For the tree synthesizer it also checks three things: the tree comes from the feature names alone; removing any one patient moves exactly 75 counts by 1, matching the stated √75 and the first synthesizer's noise; and it keeps a correlation between two summaries of one measurement that the class-conditional generator drops.

@@ -55,7 +55,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | Calibration slope about 0.75 on synthetic data | About 3 deaths per feature; full Platt recalibration overfit (test slope 0.90 → 0.74), so intercept-only is the default |
 | Only 3 seeds in the demo | Use 5+ for the report |
 | Simple first-24-hour summary features | No trends |
-| E12's synthesizer ignores correlations between features | Its ranking advantage on the synthetic network comes from that naive-Bayes structure; calibration is poor. Pairwise-marginal synthesizer queued |
+| E12's synthesizers treat measurements as independent given the outcome | The class-conditional one also ignores correlations within a measurement. The tree one keeps those and is better calibrated without noise, but under DP on the small network it ranks worse and varies more ([docs/19](19-synthetic-vs-federated.md#tree-vs-class-conditional-synthesizer-small-synthetic-network-2-seeds)). Calibration is poor with either. The tree is fixed by hand, and MST's private tree choice and Private-PGM step are not implemented (#18) |
 
 ## Decision support ([doc](11-cds-hooks.md))
 

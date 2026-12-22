@@ -17,7 +17,7 @@
 | E9 | Thin regions with `min_k = 4`: merge vs keep | Collusion margin vs accuracy |
 | E10 | E5 + each hospital's own intercept (kept on site) | Does local baseline risk help? |
 | E11 | E7 ε = 3 + site intercepts | Same, with DP |
-| E12 | Each hospital releases DP synthetic data once (ε ∈ {1, 3, 8}); one model on the pooled synthetic rows; plus three no-privacy references | Synthetic data vs federated vs central ([docs/19](19-synthetic-vs-federated.md)) |
+| E12 | Each hospital releases DP synthetic data once (ε ∈ {1, 3, 8}), from either of two synthesizers (class-conditional marginals, or pairwise marginals on a fixed public tree); one model on the pooled synthetic rows; plus four no-privacy references | Synthetic data vs federated vs central ([docs/19](19-synthetic-vs-federated.md)) |
 
 ### Protocol
 
@@ -66,7 +66,7 @@ Full output: [results/demo_results.md](results/demo_results.md) (v0.5, 3 seeds).
 
 ## E12: synthetic data vs federated vs central
 
-At ε ≥ 3, pooled DP synthetic data ranks patients better than federated DP (AUROC 0.76 vs 0.70–0.71), but its probabilities are badly calibrated (slope 0.15–0.26, Brier ≈ 0.10 vs 0.083). The ranking gain comes from the generator's naive-Bayes structure, not the data: the same generator without noise already scores 0.756. At ε = 1 synthetic data collapses (0.625, worst hospital 0.40). Full table and caveats: [docs/19](19-synthetic-vs-federated.md).
+At ε ≥ 3, pooled DP synthetic data ranks patients better than federated DP (AUROC 0.76 vs 0.70–0.71), but its probabilities are badly calibrated (slope 0.15–0.26, Brier ≈ 0.10 vs 0.083). The ranking gain comes from the generator's naive-Bayes structure, not the data: the same generator without noise already scores 0.756. At ε = 1 synthetic data collapses (0.625, worst hospital 0.40). A second synthesizer keeps the correlations within each measurement (pairwise marginals on a fixed public tree). On the small network without noise it ranks as well and is better calibrated (slope 0.28 vs 0.14). Under DP it ranks worse and varies more (ε = 8: 0.820 vs 0.854; 2 seeds). Full tables and caveats: [docs/19](19-synthetic-vs-federated.md).
 
 ## E8: faults vs the quality gate (2 seeds, clean hospitals only, no recalibration)
 
