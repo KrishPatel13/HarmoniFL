@@ -7,3 +7,44 @@ Rules the runs follow: synthetic data only (never credentialed PhysioNet data); 
 | Date (UTC) | Issue | What changed | Tests |
 |---|---|---|---|
 | 2026-12-22 | — | Set up `dev`, this log and the rolling pull request | 44 passed |
+| 2026-12-22 | #37–#69 | First review pass of all 33 open pull requests; #69 tested with Flower and OpenDP installed | 108 passed on #69 |
+
+## Reviewed
+
+Findings go only to Salman, not into this public repository.
+
+| Date (UTC) | Pull request | Head | Status |
+|---|---|---|---|
+| 2026-12-22 | #37 | 5e68bbd | reviewed |
+| 2026-12-22 | #38 | 7180b3a | reviewed |
+| 2026-12-22 | #39 | 14faadb | reviewed |
+| 2026-12-22 | #40 | e6f514d | reviewed |
+| 2026-12-22 | #41 | 7d514fe | reviewed |
+| 2026-12-22 | #42 | d5dcc95 | reviewed |
+| 2026-12-22 | #43 | 092cb08 | reviewed |
+| 2026-12-22 | #44 | 4f836fd | reviewed |
+| 2026-12-22 | #45 | 46b8478 | reviewed |
+| 2026-12-22 | #46 | 8a25666 | reviewed |
+| 2026-12-22 | #47 | bf74a5f | reviewed |
+| 2026-12-22 | #48 | 5729448 | reviewed |
+| 2026-12-22 | #49 | 7d778e7 | reviewed |
+| 2026-12-22 | #50 | 49b4592 | reviewed |
+| 2026-12-22 | #51 | c60e0ae | reviewed |
+| 2026-12-22 | #52 | d1800d4 | reviewed |
+| 2026-12-22 | #53 | 03066f8 | reviewed |
+| 2026-12-22 | #54 | d70986b | reviewed |
+| 2026-12-22 | #55 | 8709dfc | reviewed |
+| 2026-12-22 | #56 | 27136c2 | reviewed |
+| 2026-12-22 | #57 | 34497fa | reviewed |
+| 2026-12-22 | #58 | e456e07 | reviewed |
+| 2026-12-22 | #59 | 7b0c447 | reviewed |
+| 2026-12-22 | #60 | e2fcaa0 | reviewed |
+| 2026-12-22 | #61 | a93a7d6 | reviewed |
+| 2026-12-22 | #62 | 3c1bd67 | reviewed |
+| 2026-12-22 | #63 | e046cee | reviewed |
+| 2026-12-22 | #64 | e35b502 | reviewed |
+| 2026-12-22 | #65 | dfec8aa | reviewed |
+| 2026-12-22 | #66 | 4a618a6 | reviewed |
+| 2026-12-22 | #67 | 8722d0f | reviewed |
+| 2026-12-22 | #68 | 00204aa | reviewed |
+| 2026-12-22 | #69 | f61d896 | reviewed |
