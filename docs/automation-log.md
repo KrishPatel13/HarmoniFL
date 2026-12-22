@@ -22,6 +22,19 @@ Rules the runs follow: synthetic data only (never credentialed PhysioNet data); 
 | 2026-12-22 | — | No pull request or base branch changed since the last review; integration check not due; no unclaimed issue to build | 44 passed on `dev` |
 | 2026-12-22 | — | No pull request or base branch changed since the last review; integration check not due; no unclaimed issue to build; PyTorch CPU index unreachable, so torch came from PyPI (without triton) | 44 passed on `dev` |
 
+## Queue for the hourly runs
+
+Work through these in order, one increment per run. Mark an item done with the commit hash. None of these is covered by an open pull request; skip any item that becomes covered by one.
+
+1. [ ] **Dropout recovery for our own secure aggregation (in process).** Double masking in `secagg.py` (Bonawitz et al. 2017): a self-mask seed plus the pairwise keys, each secret-shared with Shamir (threshold t) among the group. If up to n − t hospitals drop after the key round, survivors reveal shares so the aggregator removes the dropped hospitals' pairwise masks and the survivors' self-masks. Tests: exact sum with 1 and 2 dropouts; refusal when fewer than t survive; a late-arriving masked vector of a "dropped" hospital stays hidden. Refs #10.
+2. [ ] **The same recovery over HTTP** in `node_service.py` / `coordinator.py`: a share-distribution round (shares encrypted to each peer with the pairwise key), a reveal round, and a test that kills one node mid-round. Refs #10.
+3. [ ] **mTLS between nodes and coordinator.** `harmonifl pki init` (a local CA plus node and coordinator certificates via `cryptography`), `node serve --tls-cert/--tls-key/--tls-ca` requiring client certificates, coordinator client certificates in `nodes.json`; a test with real uvicorn processes on localhost. Refs #9.
+4. [ ] **E12 follow-up: a tree-structured pairwise-marginal synthesizer** (MST-style, fixed public tree so no budget is spent on selection) as a second synthetic arm next to the class-conditional one; compare at the same epsilon. Refs #18.
+5. [ ] **E8 and E12 over 5 seeds** on the small synthetic network; update docs/07, docs/10 and docs/results with the numbers. Refs #4, #18.
+6. [ ] **Reliability-diagram figure** per arm in `figures.py` (SVG, same style as the existing figures), linked from docs/10.
+7. [ ] **Randomised tests for secure aggregation:** many random group sizes, vector lengths and value ranges; masked sum equals plain sum; masked vectors uncorrelated with inputs.
+8. [ ] **docs/19-tutorial.md:** a step-by-step walkthrough for a new teammate: install, tests, simulator demo, networked demo, policies, a query, reading the ledger.
+
 ## Reviewed
 
 Findings go only to Salman, not into this public repository.
