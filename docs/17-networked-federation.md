@@ -70,6 +70,6 @@ Every node writes its own ledger (default: next to its database, `*.ledger.jsonl
 ## Limits
 
 - Authentication is a shared bearer token per node (issue #9); mTLS is the target.
-- No dropout recovery: a node that disappears mid-round stalls it (issue #10).
+- No dropout recovery over HTTP yet: a node that disappears mid-round stalls it (issue #10). The in-process protocol already recovers ([docs/09](09-privacy.md#dropped-hospitals-double-masking)).
 - The coordinator is trusted to send the right group membership; nodes defend only against groups that are too small.
 - Evaluation summaries are per hospital (pooled AUROC would need individual predictions to leave).

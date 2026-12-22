@@ -1,11 +1,13 @@
 import numpy as np
 import pytest
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from harmonifl import dp as dpmod
 from harmonifl import fl
 from harmonifl.audit import inversion, onerun
 from harmonifl.ledger import Ledger
-from harmonifl.secagg import ThinGroupError, decode, secure_sum
+from harmonifl.secagg import (Client, ThinGroupError, decode, pairwise_masks, secure_sum, self_mask,
+                              shamir_combine)
 
 
 def test_secagg_sum_is_exact_and_masks_hide_inputs():
@@ -16,6 +18,54 @@ def test_secagg_sum_is_exact_and_masks_hide_inputs():
     assert abs(np.corrcoef(decode(masked["h0"]), xs["h0"])[0, 1]) < 0.2
     with pytest.raises(ThinGroupError):
         secure_sum({"a": np.ones(3)}, b"ctx", min_k=2)
+
+
+def _key_round(ids, t):
+    clients = {c: Client(c) for c in ids}
+    for owner, c in clients.items():
+        for holder, share in c.shares(ids, t).items():
+            clients[holder].held[owner] = share
+    return clients, {c: k.public_key for c, k in clients.items()}
+
+
+@pytest.mark.parametrize("dropped", [["h3"], ["h1", "h4"]])
+def test_secagg_recovers_exact_sum_after_dropouts(dropped):
+    rng = np.random.default_rng(1)
+    xs = {f"h{i}": rng.normal(0, 100, 500) for i in range(5)}  # t = 3 of 5
+    total, masked = secure_sum(xs, b"ctx", min_k=3, return_masked=True, dropouts=dropped)
+    np.testing.assert_allclose(total, sum(x for h, x in xs.items() if h not in dropped), atol=1e-5)
+    assert sorted(masked) == sorted(set(xs) - set(dropped))
+
+
+def test_secagg_refuses_when_fewer_than_threshold_survive():
+    xs = {f"h{i}": np.ones(4) for i in range(5)}
+    with pytest.raises(ThinGroupError):
+        secure_sum(xs, b"ctx", min_k=3, dropouts=["h0", "h1", "h2"])
+    with pytest.raises(ThinGroupError):  # t never falls below min_k: 3 survivors < min_k = 4
+        secure_sum(xs, b"ctx", min_k=4, dropouts=["h0", "h1"])
+    np.testing.assert_allclose(secure_sum(xs, b"ctx", min_k=4, dropouts=["h0"]), np.full(4, 4.0), atol=1e-6)
+    clients, _ = _key_round(list(xs), t=3)
+    with pytest.raises(ThinGroupError):  # a hospital won't help unmask a sum of two
+        clients["h3"].reveal(["h3", "h4"], ["h0", "h1", "h2"])
+    with pytest.raises(ThinGroupError):  # however the list is padded
+        clients["h4"].reveal(["h3", "h4", "h4"], ["h0", "h1", "h2"])
+
+
+def test_secagg_late_vector_of_dropped_hospital_stays_hidden():
+    rng = np.random.default_rng(2)
+    xs = {f"h{i}": rng.normal(0, 100, 500) for i in range(5)}
+    clients, public = _key_round(list(xs), t=3)
+    survivors = ["h0", "h1", "h2", "h3"]
+    revealed = [clients[s].reveal(survivors, ["h4"]) for s in survivors]
+    key = X25519PrivateKey.from_private_bytes(shamir_combine(dict(r["h4"] for r in revealed)))
+    late = clients["h4"].double_masked_input(xs["h4"], public, b"ctx")  # h4's vector turns up after all
+    stripped = late - pairwise_masks(key, "h4", {s: public[s] for s in survivors}, b"ctx", 500)
+    assert abs(np.corrcoef(decode(stripped), xs["h4"])[0, 1]) < 0.2  # still hidden by h4's self-mask
+    for s in survivors:  # and no survivor gives up a share of h4's seed now
+        with pytest.raises(PermissionError):
+            clients[s].reveal(survivors + ["h4"], [])
+    # the self-mask is all that is left: with h4's seed the aggregator would have its input exactly
+    np.testing.assert_allclose(decode(stripped - self_mask(clients["h4"]._seed, b"ctx", 500)), xs["h4"], atol=1e-6)
 
 
 def test_hierarchy_with_one_regional_round_equals_flat(nodes, network, frames):

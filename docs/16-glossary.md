@@ -11,6 +11,7 @@
 | **Cohort** | The set of patients included in the dataset |
 | **Cross-silo FL** | Federated learning between a few large, reliable organisations (like hospitals), as opposed to millions of phones |
 | **DataQualityDashboard (DQD)** | OHDSI tool that runs data-quality checks on an OMOP database |
+| **Double masking** | Secure aggregation where each client adds a private self-mask on top of its pairwise masks, so the round can finish without dropped clients and a late vector stays hidden |
 | **DP (differential privacy)** | A guarantee that the output barely changes whether or not any one person's data is included; strength set by ε (smaller is stronger) and δ |
 | **DP-SGD** | Training with DP: clip each example's gradient and add Gaussian noise |
 | **DuckDB** | An embedded database in a single file; one per hospital here |
@@ -37,6 +38,7 @@
 | **Refusal** | A request a hospital's policy rejects; always logged, never silent |
 | **RDP accountant** | Rényi-DP method for tracking total ε over many training steps |
 | **Secure aggregation (SecAgg)** | Protocol where the server learns only the sum of clients' updates, not any single one |
+| **Shamir secret sharing** | Splitting a secret into n shares so that any t of them rebuild it and fewer reveal nothing |
 | **Site intercept** | A per-hospital baseline-risk term fitted and kept at that hospital |
 | **Small-cell suppression** | Not releasing counts below a threshold (11 here) |
 | **Thin region** | A region with fewer hospitals than `min_k` |

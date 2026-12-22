@@ -75,7 +75,7 @@ There are two ways to run it:
 |---|---|
 | eICU and FHIR adapters to OMOP | Container images built and tested (Dockerfile written, not yet built) |
 | Per-hospital OMOP databases | Steward console |
-| Data-quality gate | Dropout recovery in secure aggregation |
+| Data-quality gate | Dropout recovery in secure aggregation over HTTP (built in process) |
 | Cohort and features | mTLS between nodes and coordinator (bearer tokens for now) |
 | Patient-level DP training | Real EHR integration (the CDS service is tested with synthetic FHIR requests) |
 | Per-tier secure aggregation, in process and over HTTP | Topic 1 and Topic 2 on top of the query and policy layers |

@@ -4,7 +4,8 @@ The node holds its own OMOP database and policy, and answers a small HTTP API. N
 returns is a patient row: every response is a pass/fail summary, a noisy count, an evaluation
 summary, or a *masked* vector for secure aggregation.
 
-Secure aggregation over the network (pairwise masking, as in `secagg.py`):
+Secure aggregation over the network (pairwise masking, as in `secagg.py`, without its dropout
+recovery yet):
 
 1. The coordinator asks each member of a group for a one-time public key for a context
    (`POST /v1/secagg/{context}/key`).

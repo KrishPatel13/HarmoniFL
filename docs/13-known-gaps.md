@@ -38,7 +38,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 
 | Gap | Impact |
 |---|---|
-| Secure aggregation has no dropout recovery and assumes an honest-but-curious aggregator | A dropped hospital stalls the round (#10); a malicious aggregator is out of scope |
+| Secure aggregation recovers from dropped hospitals only in process, and assumes an honest-but-curious aggregator | Up to n − t dropouts are recovered in the simulator ([doc](09-privacy.md#dropped-hospitals-double-masking)); over HTTP a dropped node still stalls the round (#10); a malicious aggregator is out of scope |
 | A single-hospital group isn't protected by secure aggregation | Flagged as thin; merge or keep (E9) |
 | Normalisation statistics are secure-aggregated but not DP | Stated in the ledger |
 | Laplace counts use numpy's sampler | Not hardened against floating-point attacks |
