@@ -30,7 +30,7 @@ from . import fl
 from .ledger import Ledger
 from .network import NodeInfo
 from .node_service import API, cfg_to_dict
-from .secagg import decode, merge_thin_groups
+from .secagg import ThinGroupError, decode, merge_thin_groups, unmask
 
 
 class NodeRefused(RuntimeError):
@@ -92,16 +92,47 @@ def _context(label: str) -> str:
     return f"{label}|{time.time_ns()}|{_counter}"
 
 
-def secure_sum(clients: dict[str, NodeClient], op: str, label: str, args: dict | None = None) -> np.ndarray:
-    """One secure-aggregation round over HTTP; the coordinator only ever holds masked vectors."""
-    ctx = _context(label)
-    peers = {nid: c.post(f"/secagg/{ctx}/key")["public_key"] for nid, c in clients.items()}
-    total = None
+def _each(clients: dict[str, NodeClient], call) -> dict:
+    """`call(node_id, client)` for every node; a node that can't be reached drops out of the round."""
+    out = {}
     for nid, c in clients.items():
-        masked = np.array(c.post(f"/secagg/{ctx}/contribute", {"op": op, "peers": peers, "args": args or {}})["masked"],
-                          dtype=np.uint64)
-        total = masked if total is None else total + masked  # uint64 arithmetic wraps mod 2**64
-    return decode(total)
+        try:
+            out[nid] = call(nid, c)
+        except httpx.TransportError:
+            pass
+    return out
+
+
+def secure_sum(clients: dict[str, NodeClient], op: str, label: str, args: dict | None = None) -> np.ndarray:
+    """One secure-aggregation round over HTTP with double masking (`secagg.py`).
+
+    Four calls per node: key, shares (sealed to each holder; relayed unread), contribute, reveal.
+    A node that stops answering drops out. If at least t (a majority of the nodes that sent keys)
+    contribute and reveal, the result is the exact sum over those that contributed. The coordinator
+    only ever holds masked vectors, sealed shares and the revealed shares that remove the masks.
+    """
+    ctx = _context(label)
+    keys = _each(clients, lambda i, c: c.post(f"/secagg/{ctx}/key"))
+    t = len(keys) // 2 + 1
+    sealed = _each({i: clients[i] for i in keys},
+                   lambda i, c: c.post(f"/secagg/{ctx}/shares", {"keys": keys, "t": t})["shares"])
+    masked = _each({i: clients[i] for i in sealed}, lambda i, c: np.array(c.post(
+        f"/secagg/{ctx}/contribute", {"op": op, "args": args or {},
+                                      "shares": {j: s[i] for j, s in sealed.items() if j != i}})["masked"],
+        dtype=np.uint64))
+    survivors = sorted(masked)
+    if len(survivors) < t:
+        raise ThinGroupError(f"{len(survivors)} of {len(clients)} nodes sent masked vectors; threshold t={t}")
+    revealed = _each({i: clients[i] for i in survivors},
+                     lambda i, c: c.post(f"/secagg/{ctx}/reveal", {"survivors": survivors})["shares"])
+    if len(revealed) < t:
+        raise ThinGroupError(f"{len(revealed)} of {len(survivors)} survivors revealed shares; threshold t={t}")
+    total = np.zeros_like(masked[survivors[0]])
+    for m in masked.values():
+        total = total + m  # uint64 arithmetic wraps mod 2**64
+    public = {i: bytes.fromhex(keys[i]["public_key"]) for i in sealed}
+    dropped = sorted(set(sealed) - set(masked))
+    return decode(unmask(total, list(revealed.values()), public, survivors, dropped, ctx.encode()))
 
 
 def _groups(infos: dict[str, NodeInfo], ids: list[str], cfg: fl.FLConfig) -> dict[str, list[str]]:

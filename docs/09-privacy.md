@@ -23,7 +23,7 @@ Properties:
 - **Exact:** the masked sum equals the plain sum to about 1e-7 (`test_secagg_sum_is_exact…`), and E5 equals E4 to 1.6e-8.
 - **Masked vectors look random:** correlation between a masked vector and its input is about 0.
 - **Thin groups:** `secure_sum` refuses groups smaller than `min_k` (`ThinGroupError`). With one hospital, the "sum" would be that hospital's update.
-- **Limits:** honest-but-curious aggregator only, and dropout recovery (below) runs in process only: over HTTP a dropped node still stalls the round (#10).
+- **Limits:** honest-but-curious aggregator only.
 
 ### Dropped hospitals (double masking)
 
@@ -37,9 +37,9 @@ Without recovery, a hospital that vanishes after the key round leaves its pairwi
 - **Exact after dropouts:** one and two dropouts out of five give the survivors' sum (`test_secagg_recovers_exact_sum_after_dropouts`). With no dropouts the result is bit-for-bit the old one, so E4–E5 and the networked comparison are unchanged.
 - **A late vector stays hidden:** if a "dropped" hospital's vector turns up after all, the aggregator knows that hospital's key and can strip its pairwise masks, but the self-mask still hides the input, and no survivor will now reveal a share of its seed (`test_secagg_late_vector_of_dropped_hospital_stays_hidden`). Because t is a majority, even an aggregator that told hospitals different stories about who dropped couldn't collect t shares of both secrets of one hospital (that takes 2t > n hospitals).
 - **Too few survivors:** fewer than t (or `min_k`) survivors and the round is refused, by the aggregator and by each hospital asked for shares (`test_secagg_refuses_when_fewer_than_threshold_survive`).
-- **Simulation only so far:** in process the shares are handed straight to each member; over the network they must travel encrypted to each peer. That is the next step for the HTTP nodes (#10).
+- **Over HTTP too:** in process the shares are handed straight to each member; between hospital nodes they travel through the coordinator encrypted to their holder (ChaCha20-Poly1305), under a second X25519 key pair per node. The coordinator rebuilds a dropped node's mask key, so that key must not also open the shares the node sent, or the coordinator could rebuild its seed as well. Each node checks that t is a majority, and it reveals shares only if the survivors meet its policy's `min_secagg_k`. A node shut down mid-round leaves the exact sum of the others (`test_secure_sum_over_http_survives_a_node_killed_mid_round`; protocol in [docs/17](17-networked-federation.md#secure-aggregation-over-http)).
 
-Secure aggregation is also used for the normalisation statistics, recalibration sums and the quality gate's network death-share reference. In the networked version ([docs/17](17-networked-federation.md)) the same protocol runs over HTTP with one-time keys per context; nodes refuse reused contexts and groups smaller than their policy allows.
+Secure aggregation is also used for the normalisation statistics, recalibration sums and the quality gate's network death-share reference. In the networked version ([docs/17](17-networked-federation.md)) the same double-masking protocol runs over HTTP with one-time keys per context; nodes refuse reused contexts, thresholds that aren't a majority, and groups or sets of survivors smaller than their policy allows.
 
 ## Patient-level differential privacy (`dp.py`, `fl.py`)
 

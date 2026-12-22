@@ -1,5 +1,6 @@
 import numpy as np
 import pytest
+from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
 from harmonifl import dp as dpmod
@@ -66,6 +67,19 @@ def test_secagg_late_vector_of_dropped_hospital_stays_hidden():
             clients[s].reveal(survivors + ["h4"], [])
     # the self-mask is all that is left: with h4's seed the aggregator would have its input exactly
     np.testing.assert_allclose(decode(stripped - self_mask(clients["h4"]._seed, b"ctx", 500)), xs["h4"], atol=1e-6)
+
+
+def test_sealed_shares_open_only_for_their_holder():
+    a, b, c = Client("a"), Client("b"), Client("c")
+    sealed = a.sealed_shares({x.id: x.enc_key for x in (a, b, c)}, 2, b"ctx")
+    assert sorted(sealed) == ["b", "c"]  # a keeps its own share
+    b.receive("a", a.enc_key, sealed["b"], b"ctx")
+    pair = (a.held["a"], b.held["a"])  # 2 of 3 shares rebuild a's mask key and seed
+    assert shamir_combine({x: k for x, k, _ in pair}) == a._sk.private_bytes_raw()
+    assert shamir_combine({x: s for x, _, s in pair}) == a._seed
+    for holder, context in ((c, b"ctx"), (b, b"other")):  # not c's share; not this context
+        with pytest.raises(InvalidTag):
+            holder.receive("a", a.enc_key, sealed["b"], context)
 
 
 def test_hierarchy_with_one_regional_round_equals_flat(nodes, network, frames):

@@ -4,5 +4,5 @@ Mode: hier; rounds: 10 x 2 regional; best round: 9; 6 hospitals trained; 0 exclu
 
 - Mean per-hospital test AUROC: 0.802; worst: 0.527
 - Privacy: max epsilon 3.00 per hospital
-- Data moved (requests + responses, all nodes): 0.65 MB; wall clock 11 s.
+- Data moved (requests + responses, all nodes): 2.34 MB; wall clock 9 s.
 - Groups: South+Midwest+West: 6 hospitals

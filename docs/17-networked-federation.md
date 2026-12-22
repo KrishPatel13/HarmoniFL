@@ -9,7 +9,7 @@ bash scripts/network_demo.sh runs/network_demo 3     # 6 hospital processes + co
 cat runs/network_demo/run/report.md
 ```
 
-On the development machine (2 CPU cores) this trains 10 national rounds over 6 hospital processes in about 11 seconds and moves about 0.65 MB in total.
+On the development machine (2 CPU cores) this trains 10 national rounds over 6 hospital processes in about 10 seconds and moves about 2.3 MB in total. Most of that is the encrypted Shamir shares of secure aggregation, which outweigh this small model's updates.
 
 By hand:
 
@@ -36,8 +36,10 @@ harmonifl coordinate --nodes nodes.json --out runs/net/run --epsilon 3
 |---|---|---|
 | `GET /info` | node id, hospital id, region, policy hash | — |
 | `POST /dq` `{reference}` | quality-gate result (count checks as pass/fail only) | `dq_summary` |
-| `POST /secagg/{context}/key` | a one-time X25519 public key for this context | context never used before |
-| `POST /secagg/{context}/contribute` `{op, peers, args}` | the node's **masked** vector | group size ≥ `min_secagg_k`, plus the op's rule |
+| `POST /secagg/{context}/key` | one-time X25519 public keys for this context: one for masks, one for encrypting shares | context never used before |
+| `POST /secagg/{context}/shares` `{keys, t}` | the node's Shamir shares, each **encrypted** to the member that will hold it | t is a majority of the group |
+| `POST /secagg/{context}/contribute` `{op, shares, args}` | the node's **double-masked** vector | group size ≥ `min_secagg_k`, plus the op's rule |
+| `POST /secagg/{context}/reveal` `{survivors}` | the shares that remove the survivors' self-masks and the dropped members' masks | survivors ≥ `min_secagg_k` and ≥ t |
 | `POST /normalize` `{mean, std}` | ok | — |
 | `POST /train/setup` `{cfg}` | ok (the node calibrates its own DP noise) | — |
 | `GET /train/epsilon` | the epsilon this hospital has spent | — |
@@ -48,12 +50,22 @@ Secure-aggregation operations (`op`): `dq_reference` (death-share counts), `norm
 
 ## Secure aggregation over HTTP
 
-1. The coordinator asks every member of a group for a public key for a fresh context.
-2. It sends every member all of the group's public keys and the operation.
-3. Each node derives a pairwise mask with every peer (X25519 + HKDF + ChaCha20), adds or subtracts it, returns the masked vector, and **deletes its private key**.
-4. The coordinator adds the masked vectors; the masks cancel and only the group total remains.
+The double-masking protocol of [docs/09](09-privacy.md#dropped-hospitals-double-masking), in four calls per node:
 
-Nodes refuse to reuse a context (reusing masks with different inputs would leak the difference) and refuse groups smaller than their policy's `min_secagg_k` (so a coordinator can't isolate one hospital by putting it in a group of one).
+1. **Keys.** For a fresh context, each node makes two X25519 key pairs (one for masks, one for encrypting shares) and a self-mask seed, and returns the two public keys.
+2. **Shares.** The coordinator sends every node the group's public keys and the threshold t, a majority of the group. Each node splits its mask key and its seed into t-of-n Shamir shares and returns each one encrypted to its holder (ChaCha20-Poly1305 under a key from the pair's encryption keys). The coordinator relays them unread.
+3. **Contribute.** Each node gets the shares addressed to it and the operation, computes its vector, adds its pairwise masks (X25519 + HKDF + ChaCha20) and its self-mask, and returns the masked vector. The members whose shares it received, plus itself, are the group it masks with.
+4. **Reveal.** The coordinator tells the nodes that sent a vector who the survivors are. Each returns its share of every survivor's seed and of every dropped member's mask key, never both for one member, and **deletes the round**. The coordinator adds the masked vectors and removes the masks; only the survivors' total remains.
+
+A node that stops answering at any step drops out of that round. If at least t nodes send vectors and reveal, the result is the exact sum over the nodes that sent vectors; otherwise the round fails. `test_secure_sum_over_http_survives_a_node_killed_mid_round` runs five nodes as real HTTP servers and shuts one down after the share round: the sum equals the other four's exactly.
+
+The share-encryption keys are separate from the mask keys because the coordinator rebuilds a dropped node's mask key. If that key also opened the shares the node had sent, the coordinator could rebuild its seed too and unmask a late vector.
+
+Nodes refuse:
+
+- a reused context (reusing masks with different inputs would leak the difference);
+- a threshold that isn't a majority (with a majority, no story about who dropped can collect both secrets of one node);
+- a group, or a set of survivors, smaller than their policy's `min_secagg_k`, so a coordinator can't isolate one hospital in a small group or a small sum.
 
 ## Same answer as the simulator
 
@@ -61,7 +73,7 @@ Nodes refuse to reuse a context (reusing masks with different inputs would leak 
 
 ## Each hospital's own record
 
-Every node writes its own ledger (default: next to its database, `*.ledger.jsonl`): its policy hash at start-up, every masked vector it released (with the context and group size), every evaluation summary and count, its final epsilon, and every refusal. That is the hospital's audit trail, independent of the coordinator's.
+Every node writes its own ledger (default: next to its database, `*.ledger.jsonl`): its policy hash at start-up, every masked vector it released (with the context and group size), every reveal of shares (with the number of survivors and the hospitals it was told had dropped), every evaluation summary and count, its final epsilon, and every refusal. That is the hospital's audit trail, independent of the coordinator's.
 
 ## Containers
 
@@ -70,6 +82,6 @@ Every node writes its own ledger (default: next to its database, `*.ledger.jsonl
 ## Limits
 
 - Authentication is a shared bearer token per node (issue #9); mTLS is the target.
-- No dropout recovery over HTTP yet: a node that disappears mid-round stalls it (issue #10). The in-process protocol already recovers ([docs/09](09-privacy.md#dropped-hospitals-double-masking)).
+- Each secure-aggregation round survives nodes that stop answering, but the rest of a study doesn't yet: the coordinator still expects every node for the quality-gate verdicts, normalisation, evaluation and epsilon, so a study with a dead node stops at the next of those calls (issue #10).
 - The coordinator is trusted to send the right group membership; nodes defend only against groups that are too small.
 - Evaluation summaries are per hospital (pooled AUROC would need individual predictions to leave).

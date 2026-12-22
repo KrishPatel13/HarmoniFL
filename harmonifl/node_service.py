@@ -4,29 +4,32 @@ The node holds its own OMOP database and policy, and answers a small HTTP API. N
 returns is a patient row: every response is a pass/fail summary, a noisy count, an evaluation
 summary, or a *masked* vector for secure aggregation.
 
-Secure aggregation over the network (pairwise masking, as in `secagg.py`, without its dropout
-recovery yet):
+Secure aggregation over the network (double masking, as in `secagg.py`), one context per sum:
 
-1. The coordinator asks each member of a group for a one-time public key for a context
-   (`POST /v1/secagg/{context}/key`).
-2. It sends every member the group's public keys plus the operation
-   (`POST /v1/secagg/{context}/contribute`). The node computes its vector, masks it with the
-   pairwise masks, returns the masked vector, and deletes the private key.
-3. The coordinator adds the masked vectors; the masks cancel and only the group total remains.
+1. `POST /v1/secagg/{context}/key`: the node makes fresh mask and encryption key pairs and a
+   self-mask seed, and returns the two public keys.
+2. `POST /v1/secagg/{context}/shares` `{keys, t}`: given the group's public keys, the node
+   Shamir-shares its mask key and seed (t of n) and returns each share encrypted to its holder.
+3. `POST /v1/secagg/{context}/contribute` `{op, shares, args}`: the node opens the shares
+   addressed to it, computes its vector and returns it double-masked. The senders of those
+   shares, plus the node, are the group it masks with.
+4. `POST /v1/secagg/{context}/reveal` `{survivors}`: the node returns its share of each
+   survivor's seed and of each dropped member's key, then deletes the round.
 
-The node refuses: a context it has already used (masks must never be reused), a group smaller
-than its policy's `min_secagg_k` (so a coordinator can't isolate it), and anything its policy
-doesn't allow. Every release is written to the hospital's *own* ledger.
+The coordinator adds the masked vectors and removes the masks with the revealed shares; only the
+total of the hospitals that answered remains. The node refuses: a context it has already used
+(masks must never be reused), a threshold that isn't a majority, a group or a set of survivors
+smaller than its policy's `min_secagg_k` (so a coordinator can't isolate it), and anything its
+policy doesn't allow. Every release is written to the hospital's *own* ledger.
 """
 from __future__ import annotations
 
 import pathlib
 from dataclasses import asdict
+from types import SimpleNamespace
 
 import duckdb
 import numpy as np
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from fastapi import FastAPI, Header, HTTPException
 
 from . import cohort, dp as dpmod, dq, fl, query
@@ -64,7 +67,7 @@ class HospitalNode:
         self.ledger = Ledger(ledger_path or pathlib.Path(info.db_path).with_suffix(".ledger.jsonl"))
         self.ledger.append("policy", hospital=self.policy.hospital_id, policy_hash=self.policy.digest,
                            policy=self.policy.to_dict())
-        self._keys: dict[str, X25519PrivateKey] = {}
+        self._rounds: dict[str, SimpleNamespace] = {}  # context -> open secure-aggregation round
         self._used: set[str] = set()
         self.cfg: fl.FLConfig | None = None
 
@@ -118,12 +121,28 @@ class HospitalNode:
         return out
 
     # ---- secure aggregation -------------------------------------------------------------------
-    def secagg_key(self, context: str) -> str:
-        if context in self._used or context in self._keys:
+    def secagg_key(self, context: str) -> dict:
+        if context in self._used:
             raise PolicyRefusal(self.policy.hospital_id, "secagg", f"context {context!r} already used")
-        self._keys[context] = X25519PrivateKey.generate()
-        return self._keys[context].public_key().public_bytes(serialization.Encoding.Raw,
-                                                              serialization.PublicFormat.Raw).hex()
+        self._used.add(context)
+        c = Client(self.id)
+        self._rounds[context] = SimpleNamespace(client=c, keys={}, enc={}, peers=[])
+        return {"public_key": c.public_key.hex(), "enc_key": c.enc_key.hex()}
+
+    def _round(self, context: str) -> SimpleNamespace:
+        if context not in self._rounds:
+            raise HTTPException(409, f"no open round for context {context!r}; call key first")
+        return self._rounds[context]
+
+    def secagg_shares(self, context: str, keys: dict[str, dict], t: int) -> dict[str, str]:
+        st = self._round(context)
+        if self.id not in keys:
+            raise HTTPException(400, "keys must include this node's own")
+        if 2 * t <= len(keys):  # a majority: no story about who dropped can collect both secrets of one node
+            raise PolicyRefusal(self.policy.hospital_id, "secagg", f"threshold {t} is not a majority of {len(keys)}")
+        st.keys = {k: bytes.fromhex(v["public_key"]) for k, v in keys.items()}
+        st.enc = {k: bytes.fromhex(v["enc_key"]) for k, v in keys.items()}
+        return st.client.sealed_shares(st.enc, t, context.encode())
 
     def _vector(self, op: str, args: dict, group_size: int) -> np.ndarray:
         if op == "dq_reference":
@@ -151,23 +170,32 @@ class HospitalNode:
             return np.append((w_i - w_g) * self.node.n(), self.node.n())
         raise HTTPException(400, f"unknown operation {op!r}")
 
-    def secagg_contribute(self, context: str, op: str, peers: dict[str, str], args: dict) -> list[int]:
-        if context not in self._keys:
-            raise HTTPException(409, f"no key for context {context!r}; call key first")
-        if self.id not in peers:
-            raise HTTPException(400, "peers must include this node's own public key")
+    def secagg_contribute(self, context: str, op: str, shares: dict[str, str], args: dict) -> list[int]:
+        st = self._round(context)
+        peers = {k: st.keys[k] for k in {*shares, self.id}}  # the members whose shares arrived, and this node
         if len(peers) < self.policy.min_secagg_k:
             raise PolicyRefusal(self.policy.hospital_id, "min_secagg_k",
                                 f"aggregation group of {len(peers)} < required {self.policy.min_secagg_k}")
-        sk = self._keys.pop(context)
-        self._used.add(context)
+        for sender, sealed in shares.items():
+            st.client.receive(sender, st.enc[sender], sealed, context.encode())
         x = self._vector(op, args, len(peers))
-        client = Client.__new__(Client)
-        client.id, client._sk = self.id, sk
-        masked = client.masked_input(x, {k: bytes.fromhex(v) for k, v in peers.items()}, context.encode())
+        st.peers = sorted(peers)
+        masked = st.client.double_masked_input(x, peers, context.encode())
         self.ledger.append("release", what=f"masked {op} vector", context=context, group_size=len(peers),
                            policy_hash=self.policy.digest)
         return [int(v) for v in masked]
+
+    def secagg_reveal(self, context: str, survivors: list[str]) -> dict[str, list[int]]:
+        st = self._round(context)
+        if len(set(survivors)) < self.policy.min_secagg_k:  # the sum would cover too few hospitals
+            raise PolicyRefusal(self.policy.hospital_id, "min_secagg_k",
+                                f"sum over {len(set(survivors))} survivors < required {self.policy.min_secagg_k}")
+        dropped = [p for p in st.peers if p not in survivors]
+        out = st.client.reveal(survivors, dropped)
+        del self._rounds[context]
+        self.ledger.append("release", what="secure-aggregation shares", context=context,
+                           survivors=len(set(survivors)), dropped=dropped, policy_hash=self.policy.digest)
+        return {owner: list(share) for owner, share in out.items()}
 
 
 def create_app(node: HospitalNode, token: str | None = None) -> FastAPI:
@@ -231,7 +259,15 @@ def create_app(node: HospitalNode, token: str | None = None) -> FastAPI:
     def key(context: str, authorization: str | None = Header(None)):
         auth(authorization)
         try:
-            return {"public_key": node.secagg_key(context)}
+            return node.secagg_key(context)
+        except PolicyRefusal as e:
+            refusal(e)
+
+    @app.post(f"/{API}/secagg/{{context}}/shares")
+    def shares(context: str, body: dict, authorization: str | None = Header(None)):
+        auth(authorization)
+        try:
+            return {"shares": node.secagg_shares(context, body["keys"], body["t"])}
         except PolicyRefusal as e:
             refusal(e)
 
@@ -239,7 +275,15 @@ def create_app(node: HospitalNode, token: str | None = None) -> FastAPI:
     def contribute(context: str, body: dict, authorization: str | None = Header(None)):
         auth(authorization)
         try:
-            return {"masked": node.secagg_contribute(context, body["op"], body["peers"], body.get("args", {}))}
+            return {"masked": node.secagg_contribute(context, body["op"], body["shares"], body.get("args", {}))}
+        except PolicyRefusal as e:
+            refusal(e)
+
+    @app.post(f"/{API}/secagg/{{context}}/reveal")
+    def reveal(context: str, body: dict, authorization: str | None = Header(None)):
+        auth(authorization)
+        try:
+            return {"shares": node.secagg_reveal(context, body["survivors"])}
         except PolicyRefusal as e:
             refusal(e)
 

@@ -72,6 +72,7 @@ The released model is served by an HL7 CDS Hooks service. When a clinician opens
 | Feasibility counts | Laplace noise, counts under 11 suppressed |
 | Sums for normalisation and the network death-share reference | Secure aggregation |
 | Masked model updates | Secure aggregation + DP-SGD |
+| One-time public keys and Shamir shares of the hospital's mask key and self-mask seed | Shares are encrypted to the hospital that holds them; revealed only to remove masks at the end of a round, never both secrets of one hospital ([docs/09](09-privacy.md#dropped-hospitals-double-masking)) |
 | The final model | DP-SGD, audited |
 
 Patient rows never leave.

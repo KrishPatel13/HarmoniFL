@@ -81,4 +81,5 @@ Documentation for every step, pushed to GitHub with 32 issues in six milestones.
 - E12: one DP synthetic-data release per hospital vs federated DP at equal ε, with three no-privacy references that separate the data route, the trainer and the generator's structure ([docs/19](19-synthetic-vs-federated.md)).
 - Fixed a pandas crash on unmapped lab codes (the same one-line fix as #54).
 - In-process secure aggregation survives dropped hospitals: double masking with Shamir shares of each hospital's key and self-mask seed (#10; over HTTP next).
-- 57 tests pass.
+- The same recovery over HTTP: a share round (shares encrypted to each holder under a second key pair per node) and a reveal round; a node shut down mid-round leaves the exact sum of the others (#10).
+- 60 tests pass.
