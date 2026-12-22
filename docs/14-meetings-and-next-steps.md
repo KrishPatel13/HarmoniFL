@@ -42,7 +42,7 @@ Transcribed from handwritten notes. The interpretation is ours and should be con
 | "Where to host the data — each node" | Each hospital is its own node and keeps its own data |
 | "Express policy" → "layers of the arch" → "realistic scenario" | Each node states its own rules; these form layers of the architecture; the goal is a realistic scenario |
 | "OMOP standards, elaborated" | Explain the OMOP part in more detail |
-| "Synth vs federated vs model" *(uncertain)* | Compare sharing synthetic data, federated learning, and a centrally trained model |
+| "Synth vs federated vs model" *(uncertain)* | Compare sharing synthetic data, federated learning, and a centrally trained model. First version built as E12 ([docs/19](19-synthetic-vs-federated.md)) |
 | "Federated query ⇒ … ; federated learning ⇒ how the model, how the weights … patients" *(partly uncertain)* | A federated query answers questions about patients across hospitals; federated learning trains model weights across hospitals |
 | "Already novel ⇒ but demonstrate what it takes" | The idea doesn't need more novelty; show what it actually takes to make it work |
 

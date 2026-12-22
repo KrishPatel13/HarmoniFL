@@ -64,6 +64,10 @@ How to read these:
 - The no-noise run is the auditor's self-test: if it had found nothing with noise off, the audit would be too weak to trust.
 - The one-run audit uses input canaries and a pure-DP bound, so its lower bounds are loose. Use the authors' code or gradient canaries for publishable numbers.
 
+## DP synthetic data (E12)
+
+In E12 each hospital releases one synthetic copy of its training patients. The counts behind it (per class, per feature bin) get Gaussian noise from the analytic Gaussian mechanism with L2 sensitivity √75 (one patient touches one bin of each of 74 features plus one class count), so each hospital's release is (ε, δ)-DP at the patient level. Training on the synthetic rows is post-processing. See [docs/19](19-synthetic-vs-federated.md).
+
 ## Hospital policies
 
 Each hospital can state its own limits in a policy file: maximum training ε, whether DP is required, the smallest secure-aggregation group, a budget for count queries, the smallest releasable count. Refusals go into the ledger. See [docs/18](18-policy-and-query.md).

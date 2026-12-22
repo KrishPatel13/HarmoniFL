@@ -73,3 +73,11 @@ Documentation for every step, pushed to GitHub with 32 issues in six milestones.
 - **v0.7 realistic federation:** each hospital as its own HTTP service with its own ledger; a coordinator that trains over the network with secure aggregation; identical to the simulator to 1e-6; a 6-process demo; container files (not yet built).
 - **v0.8 policy and query:** per-hospital policy files enforced in counts, training and every node request; refusals in the ledger; policy-aware stratified counts as the base for Topics 1 and 2.
 - 44 tests pass.
+
+## Step 12: review, scheduling and E12
+
+- Krish opened 33 pull requests (#37–#69); all were reviewed (findings to Salman only). #69 passes 108 tests with the optional Flower and OpenDP libraries installed.
+- An hourly scheduled task now reviews new pull requests and works through a queue on `dev` until January 4.
+- E12: one DP synthetic-data release per hospital vs federated DP at equal ε, with three no-privacy references that separate the data route, the trainer and the generator's structure ([docs/19](19-synthetic-vs-federated.md)).
+- Fixed a pandas crash on unmapped lab codes (the same one-line fix as #54).
+- 53 tests pass.

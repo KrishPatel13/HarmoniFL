@@ -54,6 +54,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | Calibration slope about 0.75 on synthetic data | About 3 deaths per feature; full Platt recalibration overfit (test slope 0.90 → 0.74), so intercept-only is the default |
 | Only 3 seeds in the demo | Use 5+ for the report |
 | Simple first-24-hour summary features | No trends |
+| E12's synthesizer ignores correlations between features | Its ranking advantage on the synthetic network comes from that naive-Bayes structure; calibration is poor. Pairwise-marginal synthesizer queued |
 
 ## Decision support ([doc](11-cds-hooks.md))
 

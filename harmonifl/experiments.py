@@ -18,8 +18,9 @@ import warnings
 from dataclasses import asdict, replace
 
 import duckdb
+import numpy as np
 
-from . import analytics, cohort, dq, fl, secagg, synth
+from . import analytics, cohort, dpsynth, dq, fl, secagg, synth
 from . import policy as policymod
 from .audit import inversion, lira, onerun
 from .dp import DPConfig
@@ -204,7 +205,7 @@ def _row(name: str, res: fl.RunResult, ev: dict) -> dict:
 
 def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None = None, seeds=(0,),
               epsilons=(1.0, 3.0, 8.0), audits: bool = True, faults: bool = True, gate: bool = True,
-              tune: bool = True) -> dict:
+              tune: bool = True, synthetic: bool = True) -> dict:
     workdir = pathlib.Path(workdir)
     synth_cfg = synth_cfg or synth.SynthConfig()
     ledger = Ledger(workdir / "ledger.jsonl")
@@ -288,6 +289,8 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
                     "pooled_auroc_synthetic_or_local": ev["pooled"].get("auroc")})
             print(f"  {name:42s} seed {seed}: AUROC {ev['pooled'].get('auroc', float('nan')):.3f}", flush=True)
 
+    if synthetic:
+        out["rows"] += run_e12(infos, first, ledger, epsilons, seeds)
     if faults:
         out["e8"] = run_e8(workdir, synth_cfg, ledger, clean=(infos, first), seeds=seeds)
     if audits:
@@ -298,6 +301,73 @@ def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None =
     from .figures import make_figures
     make_figures(out, workdir / "figures")
     return out
+
+
+def run_e12(infos, frames, ledger: Ledger, epsilons=(1.0, 3.0, 8.0), seeds=(0,), delta: float = 1e-5) -> list[dict]:
+    """E12: share DP synthetic data instead of training together (see `dpsynth`).
+
+    Each hospital releases one (epsilon, delta)-DP synthetic copy of its training patients; one
+    logistic regression is trained on the pooled synthetic rows; then the same intercept
+    recalibration and the same evaluation on the hospitals' real test splits as every other arm.
+    Feature scaling uses the same secure-aggregated statistics as the federated arms.
+
+    E12 uses a different trainer from E2-E7 (a converged L2 logistic regression instead of a fixed
+    number of SGD rounds), so each seed also runs a reference arm with the same trainer on the
+    pooled *real* training rows and no privacy. E12 vs its reference isolates the cost of DP
+    synthesis; E12 vs E7 mixes the data route with the trainer and must be read with that caveat.
+    """
+    rows = []
+    for seed in seeds:
+        t0 = time.time()
+        nodes = _nodes(infos, frames)
+        norm = fl.federated_normalization(nodes, {"all": nodes}, use_secagg=True)
+        X_real = np.vstack([n.X["train"].numpy() for n in nodes])
+        y_real = np.concatenate([n.y["train"] for n in nodes])
+        no_noise = [dpsynth.release(n.X["train"].numpy(), n.y["train"], None, delta,
+                                    np.random.default_rng(fl._seed("e12-ref", seed, n.id))) for n in nodes]
+        refs = (("E12 reference: pooled real data, same trainer, no privacy", X_real, y_real),
+                ("E12 reference: pooled real data binned like E12, no privacy", dpsynth.binned(X_real), y_real),
+                ("E12 reference: same generator, no noise, no privacy",
+                 np.vstack([r.X for r in no_noise]), np.concatenate([r.y for r in no_noise])))
+        for name, X_fit, y_fit in refs:
+            res = fl.RunResult(replace(BASE, mode="central", seed=seed), dpsynth.fit_logreg(X_fit, y_fit), 0,
+                               norm=norm)
+            _recalibrate(nodes, res)
+            res.seconds = time.time() - t0
+            rows.append({**_row(name, res, fl.evaluate(nodes, res)), "seed": seed, "lr": None})
+            ledger.append("model_release", artifact_id=f"{name} seed{seed}",
+                          mode="pooled real rows (simulation only)",
+                          aggregation="raw rows would have to leave every hospital", epsilon_max=None)
+            print(f"  {name[:42]:42s} seed {seed}: AUROC {rows[-1]['auroc']:.3f}", flush=True)
+        for eps in epsilons:
+            t0 = time.time()
+            nodes = _nodes(infos, frames)
+            norm = fl.federated_normalization(nodes, {"all": nodes}, use_secagg=True)
+            releases = []
+            for n in nodes:
+                rel = dpsynth.release(n.X["train"].numpy(), n.y["train"], eps, delta,
+                                      np.random.default_rng(fl._seed("e12", seed, eps, n.id)))
+                releases.append(rel)
+                ledger.append("synthetic_release", hospital=n.id, epsilon=eps, delta=delta,
+                              mechanism="analytic Gaussian on class-conditional one-way marginals",
+                              unit_of_privacy="patient (first ICU stay)", sensitivity_l2=rel.sensitivity,
+                              noise_multiplier=rel.noise_multiplier, synthetic_rows=int(len(rel.y)),
+                              upload_bytes=rel.upload_bytes)
+            cfg = replace(BASE, mode="central", seed=seed)
+            res = fl.RunResult(cfg, dpsynth.fit_pooled(releases), 0, epsilons={n.id: eps for n in nodes},
+                               bytes_up={n.id: r.upload_bytes for n, r in zip(nodes, releases)}, norm=norm)
+            _recalibrate(nodes, res)
+            res.seconds = time.time() - t0
+            name = f"E12 DP synthetic data, pooled eps={eps:g}"
+            rows.append({**_row(name, res, fl.evaluate(nodes, res)), "seed": seed, "lr": None})
+            ledger.append("model_release", artifact_id=f"{name} seed{seed}", mode="pooled DP synthetic data",
+                          aggregation="synthetic rows uploaded once per hospital", mechanism="dp_synthetic",
+                          epsilon_max=eps, delta=delta, unit_of_privacy="patient (first ICU stay)",
+                          accountant="analytic Gaussian mechanism (Balle & Wang 2018), single release",
+                          noise_multiplier=releases[0].noise_multiplier, sensitivity_l2=releases[0].sensitivity,
+                          recalibration=getattr(res, "recalibration", None))
+            print(f"  {name:42s} seed {seed}: AUROC {rows[-1]['auroc']:.3f}", flush=True)
+    return rows
 
 
 def run_e8(workdir: pathlib.Path, synth_cfg: synth.SynthConfig, ledger: Ledger, clean=None,
@@ -400,6 +470,8 @@ def report(out: dict) -> str:
               "not its AUROC, with E5/E7. Non-private arms tune on real validation data; DP arms tune on a public "
               "synthetic proxy network and train once on the real hospitals, so their epsilon covers one private run. "
               "E10/E11 reuse E5/E7's model with each hospital's own intercept, fitted and kept on site. "
+              "E12 trains on pooled DP synthetic data (one release per hospital at the same epsilon as E7), "
+              "so compare it with E7 at equal epsilon and with E2. "
               "Figures: `figures/privacy_utility.svg`, `figures/arms.svg`."]
     if "e8" in out:
         e8 = out["e8"]

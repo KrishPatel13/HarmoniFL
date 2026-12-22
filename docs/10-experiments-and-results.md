@@ -17,6 +17,7 @@
 | E9 | Thin regions with `min_k = 4`: merge vs keep | Collusion margin vs accuracy |
 | E10 | E5 + each hospital's own intercept (kept on site) | Does local baseline risk help? |
 | E11 | E7 ε = 3 + site intercepts | Same, with DP |
+| E12 | Each hospital releases DP synthetic data once (ε ∈ {1, 3, 8}); one model on the pooled synthetic rows; plus three no-privacy references | Synthetic data vs federated vs central ([docs/19](19-synthetic-vs-federated.md)) |
 
 ### Protocol
 
@@ -62,6 +63,10 @@ Full output: [results/demo_results.md](results/demo_results.md) (v0.5, 3 seeds).
 - **Site intercepts help ranking across hospitals** (E10 0.748 vs E5 0.729; E11 0.718 vs E7 0.698) but don't fix the calibration slope (about 0.75). Diagnosis: about 3 deaths per feature on the synthetic network; real eICU has far more.
 - **Thin regions:** merging vs keeping makes almost no difference to accuracy here; the difference is in who must be trusted.
 - **E6 is not comparable on AUROC** because it trains and tests on all stays. Its point is the weaker privacy unit.
+
+## E12: synthetic data vs federated vs central
+
+At ε ≥ 3, pooled DP synthetic data ranks patients better than federated DP (AUROC 0.76 vs 0.70–0.71), but its probabilities are badly calibrated (slope 0.15–0.26, Brier ≈ 0.10 vs 0.083). The ranking gain comes from the generator's naive-Bayes structure, not the data: the same generator without noise already scores 0.756. At ε = 1 synthetic data collapses (0.625, worst hospital 0.40). Full table and caveats: [docs/19](19-synthetic-vs-federated.md).
 
 ## E8: faults vs the quality gate (2 seeds, clean hospitals only, no recalibration)
 

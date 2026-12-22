@@ -56,7 +56,12 @@ class Ledger:
                 audits.setdefault(e["artifact_id"], []).append(e)
         lines.append("## Model releases")
         for m in models:
-            if m.get("epsilon_max") is None:
+            if m.get("mechanism") == "dp_synthetic":
+                lines.append(f"- `{m['artifact_id']}`: ({m['epsilon_max']:.2f}, {m['delta']:g})-DP per hospital "
+                             f"for its one synthetic-data release; unit of privacy: {m['unit_of_privacy']}; "
+                             f"{m['accountant']}; noise multiplier {m['noise_multiplier']:.2f} on L2 sensitivity "
+                             f"{m['sensitivity_l2']:.2f}. Training on the synthetic rows is post-processing.")
+            elif m.get("epsilon_max") is None:
                 lines.append(f"- `{m['artifact_id']}`: **no differential privacy** "
                              f"(mode={m.get('mode')}, {m.get('aggregation')}).")
             else:

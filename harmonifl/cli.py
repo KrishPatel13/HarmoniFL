@@ -20,6 +20,7 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--no-audits", action="store_true")
     s.add_argument("--no-faults", action="store_true", help="skip E8 (needed for networks built from real eICU)")
     s.add_argument("--no-gate", action="store_true", help="train on hospitals that fail the DQ gate too")
+    s.add_argument("--no-synthetic", action="store_true", help="skip E12 (pooled DP synthetic data)")
     h = sub.add_parser("harmonize-eicu", help="real eICU-CRD or the open demo -> per-hospital OMOP (LOCAL ONLY)")
     h.add_argument("--eicu-dir", required=True)
     h.add_argument("--out", required=True, help="writes OUT/network; then run `harmonifl suite --out OUT --no-faults`")
@@ -75,7 +76,8 @@ def main(argv: list[str] | None = None) -> None:
         experiments.main_demo(a.out, quick=True, seeds=a.seeds)
     elif a.cmd == "suite":
         experiments.run_suite(a.out, synth.SynthConfig(), seeds=tuple(range(a.seeds)),
-                              audits=not a.no_audits, faults=not a.no_faults, gate=not a.no_gate)
+                              audits=not a.no_audits, faults=not a.no_faults, gate=not a.no_gate,
+                              synthetic=not a.no_synthetic)
     elif a.cmd == "harmonize-eicu":
         infos = build_network_from_eicu(a.eicu_dir, pathlib.Path(a.out) / "network", min_stays=a.min_stays)
         print(f"built {len(infos)} hospital nodes under {a.out}/network")
