@@ -9,6 +9,7 @@ Rules the runs follow: synthetic data only (never credentialed PhysioNet data); 
 | 2026-12-22 | — | Set up `dev`, this log and the rolling pull request | 44 passed |
 | 2026-12-22 | #37–#69 | First review pass of all 33 open pull requests; #69 tested with Flower and OpenDP installed | 108 passed on #69 |
 | 2026-12-22 | #37–#69 | Local integration check of all 33 open pull requests at the heads listed below (scratch branch, not pushed); no unclaimed issue to build | 44 passed on `dev` |
+| 2026-12-22 | — | No pull request changed since the last review; integration check not due; no unclaimed issue to build | 44 passed on `dev` |
 
 ## Reviewed
 
