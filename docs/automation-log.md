@@ -21,6 +21,7 @@ Rules the runs follow: synthetic data only (never credentialed PhysioNet data); 
 | 2026-12-22 | — | No pull request or base branch changed since the last review; integration check not due; no unclaimed issue to build | 44 passed on `dev` |
 | 2026-12-22 | — | No pull request or base branch changed since the last review; integration check not due; no unclaimed issue to build | 44 passed on `dev` |
 | 2026-12-22 | — | No pull request or base branch changed since the last review; integration check not due; no unclaimed issue to build; PyTorch CPU index unreachable, so torch came from PyPI (without triton) | 44 passed on `dev` |
+| 2026-12-22 | #37–#69 | Local integration check of all 33 open pull requests at unchanged heads, with current dependency versions and Flower and OpenDP installed (scratch branch, not pushed); no unclaimed issue to build; the work queue below arrived during this run and was not started; torch from PyPI (without triton) | 44 passed on `dev` |
 
 ## Queue for the hourly runs
 
