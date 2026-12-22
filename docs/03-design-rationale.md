@@ -49,7 +49,8 @@ Do not use discharge-coded diagnoses as predictors (they inflated AUROC by 0.038
   2. An honest-but-curious national coordinator: sees only regional sums and noisy counts.
   3. An outside user of the released model running membership inference: mitigated by DP, tested with LiRA and a one-run audit.
   4. A regional aggregator colluding with all but one hospital in a thin region: secure aggregation no longer helps, only local DP does (E9).
-- **Out of scope:** malicious or poisoning hospitals, side channels, trusted hardware, real network transport security.
+  5. An outside attacker on the network between hospital nodes and the coordinator: mitigated by mutual TLS in the networked mode, where a node answers only the coordinator's certificate ([docs/17](17-networked-federation.md#authentication-mutual-tls)).
+- **Out of scope:** malicious or poisoning hospitals, side channels, trusted hardware, a stolen coordinator or node private key.
 
 ## Experiment plan (as designed)
 

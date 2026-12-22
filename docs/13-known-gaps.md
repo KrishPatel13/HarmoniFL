@@ -1,6 +1,6 @@
 # 13. Known gaps and limitations
 
-Be upfront about these in reports, meetings and the oral defence. Each links to where it is discussed. Every open gap has a GitHub issue (#n); struck-through items were fixed in v0.6–v0.8.
+Be upfront about these in reports, meetings and the oral defence. Each links to where it is discussed. Every open gap has a GitHub issue (#n); struck-through items were fixed in v0.6 or later.
 
 ## System and deployment
 
@@ -11,7 +11,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | Container image not yet built | Dockerfile and compose file are untested | Build and run them (#8) |
 | No steward console | Privacy officers can't approve studies or browse the ledger in a UI | #11 |
 | ~~No per-hospital policy file~~ | Fixed in v0.8 ([docs/18](18-policy-and-query.md)) | Consent and code-level generalisation are Topic 2 (#16) |
-| Bearer tokens, not mTLS | Weak authentication between nodes and coordinator | #9 |
+| ~~Bearer tokens, not mTLS~~ | Fixed: mutual TLS with a local CA ([docs/17](17-networked-federation.md#authentication-mutual-tls)) | — |
+| One local CA makes every key; no revocation | A hospital doesn't make its own key; replacing one certificate means new ones for everyone; a node's certificate isn't checked against the hospital id it reports; the compose file still uses tokens | Signing requests, revocation, id check (#9) |
 | In-process orchestration, not Flower | Not a standard framework | Stretch (#21) |
 
 ## Data and harmonisation

@@ -88,7 +88,7 @@ Each hospital can state its own limits in a policy file: maximum training ε, wh
 
 ## Threat model and limits
 
-- **In scope:** honest-but-curious regional aggregators and national coordinator; outside attackers querying the released model.
-- **Out of scope:** malicious hospitals (poisoning), collusion beyond the thin-region case, side channels, network transport security.
+- **In scope:** honest-but-curious regional aggregators and national coordinator; outside attackers querying the released model; outside attackers on the network between hospital nodes and the coordinator (mutual TLS, [docs/17](17-networked-federation.md#authentication-mutual-tls)).
+- **Out of scope:** malicious hospitals (poisoning), collusion beyond the thin-region case, side channels, a stolen coordinator or node private key.
 - **Normalisation statistics** are protected by secure aggregation but are not DP; the ledger says so.
 - **Cross-site patients:** a patient at k hospitals can lose up to k·ε. `crosssite-check` measures how common this is on real eICU.

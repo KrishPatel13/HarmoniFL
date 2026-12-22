@@ -57,10 +57,10 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 60 tests, ~2 min on a laptop
+pytest -q                                   # 61 tests, ~2 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
-bash scripts/network_demo.sh                # 6 hospital processes + coordinator over HTTP, ~1 min
+bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
 ```
 
 No GPU or cluster is needed.
@@ -79,7 +79,8 @@ No GPU or cluster is needed.
 | `harmonifl build-synthetic --out DIR [--small]` | Builds a synthetic network (one OMOP database per hospital) |
 | `harmonifl policy init --network DIR` / `policy show FILE` | Writes default policy files per hospital / validates one and prints its hash |
 | `harmonifl query --network DIR --group-by age_band,sex` | Federated stratified count, answered within each hospital's policy |
-| `harmonifl node serve --network DIR --hospital ID --port N [--token T]` | Runs one hospital as an HTTP service |
+| `harmonifl pki init --network DIR --out DIR [--hosts H,...]` | Certificates for mutual TLS: a local CA, one per hospital node, one for the coordinator |
+| `harmonifl node serve --network DIR --hospital ID --port N [--token T] [--tls-cert C --tls-key K --tls-ca CA]` | Runs one hospital as an HTTP service; with the TLS flags it answers only the coordinator's certificate |
 | `harmonifl coordinate --nodes nodes.json --out DIR [--epsilon E]` | Trains over the network against running nodes |
 
 ## What is built
@@ -107,6 +108,7 @@ No GPU or cluster is needed.
 | Query layer | `query.py` | Stratified counts at the detail each policy allows, noise, suppression | `test_query_widens_age_bands…` |
 | Hospital node service | `node_service.py` | One hospital as an HTTP API; secure aggregation over HTTP that survives a node dying mid-round; its own ledger | `tests/test_network.py` |
 | Networked coordinator | `coordinator.py` | Gate, normalisation, hierarchical rounds and release over HTTP | `test_networked_federation_equals_in_process_simulator` |
+| Mutual TLS | `pki.py` | A local CA; a server certificate per hospital node and a client certificate for the coordinator, so a node answers only the coordinator | `test_nodes_over_mutual_tls_answer_only_the_coordinator` |
 | DP synthetic data (E12) | `dpsynth.py` | One (ε, δ)-DP synthetic release per hospital (analytic Gaussian, class-conditional marginals); synthetic vs federated vs central | `tests/test_dpsynth.py` |
 
 ## Documentation
@@ -139,7 +141,7 @@ No GPU or cluster is needed.
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                60 tests (pytest)
+tests/                61 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)

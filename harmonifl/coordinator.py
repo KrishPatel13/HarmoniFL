@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import ssl
 import time
 from dataclasses import dataclass, field
 from types import SimpleNamespace
@@ -249,5 +250,21 @@ def report(run_: NetworkRun) -> str:
 
 
 def load_nodes(path: str | pathlib.Path) -> list[NodeClient]:
-    """nodes.json: [{"url": "http://127.0.0.1:9001", "token": "..."}, ...]"""
-    return [NodeClient(httpx.Client(base_url=n["url"]), n.get("token")) for n in json.loads(pathlib.Path(path).read_text())]
+    """nodes.json: [{"url": "https://127.0.0.1:9001", "token": "...", "ca": "pki/ca.pem",
+    "cert": "pki/coordinator.pem", "key": "pki/coordinator.key"}, ...]; only "url" is required.
+
+    With "ca", the coordinator trusts only node certificates that CA signed, and with "cert" and "key" it
+    shows its own client certificate (mutual TLS, `harmonifl pki init`). File paths are relative to nodes.json.
+    """
+    path = pathlib.Path(path)
+    return [NodeClient(httpx.Client(base_url=n["url"], verify=_tls(n, path.parent)), n.get("token"))
+            for n in json.loads(path.read_text())]
+
+
+def _tls(n: dict, base: pathlib.Path) -> ssl.SSLContext | bool:
+    if "ca" not in n:
+        return True  # httpx's default: the public CAs, for https URLs
+    ctx = ssl.create_default_context(cafile=base / n["ca"])
+    if "cert" in n:
+        ctx.load_cert_chain(base / n["cert"], base / n["key"])
+    return ctx

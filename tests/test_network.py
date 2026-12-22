@@ -1,4 +1,9 @@
+import json
+import pathlib
 import socket
+import ssl
+import subprocess
+import sys
 import threading
 import time
 
@@ -8,7 +13,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from harmonifl import coordinator, fl
+from harmonifl import cli, coordinator, fl, pki
 from harmonifl.dp import DPConfig
 from harmonifl.ledger import Ledger
 from harmonifl.node_service import HospitalNode, create_app
@@ -125,3 +130,64 @@ def test_node_policy_refuses_training_above_its_epsilon(network, tmp_path):
         coordinator.run(_clients(network, tmp_path, strict), cfg, log=lambda *_: None)
     entries = Ledger(tmp_path / f"h{network[0].hospital_id}.ledger.jsonl").entries()
     assert any(e["kind"] == "refusal" and e["rule"] == "max_training_epsilon" for e in entries)
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _tls(trust, cert=None) -> ssl.SSLContext:
+    ctx = ssl.create_default_context(cafile=trust)
+    if cert:
+        ctx.load_cert_chain(f"{cert}.pem", f"{cert}.key")
+    return ctx
+
+
+def test_nodes_over_mutual_tls_answer_only_the_coordinator(network, frames, tmp_path):
+    """Real `harmonifl node serve` processes with mutual TLS: a study over HTTPS gives the simulator's model, and
+    the nodes drop every caller that lacks the coordinator's certificate."""
+    hospitals, net_dir, pk = network[:3], pathlib.Path(network[0].db_path).parents[1], tmp_path / "pki"
+    cli.main(["pki", "init", "--network", str(net_dir), "--out", str(pk)])
+    assert all(k.stat().st_mode & 0o077 == 0 for k in pk.glob("*.key"))  # private keys: owner only
+    with pytest.raises(SystemExit):  # half the TLS flags must not mean plain HTTP
+        cli.main(["node", "serve", "--network", str(net_dir), "--hospital", "1", "--tls-cert", str(pk / "x.pem")])
+    procs, entries = [], []
+    try:
+        for i in hospitals:
+            port, own = _free_port(), pk / f"hospital-{i.hospital_id}"
+            procs.append(subprocess.Popen(
+                [sys.executable, "-m", "harmonifl.cli", "node", "serve", "--network", str(net_dir),
+                 "--hospital", str(i.hospital_id), "--port", str(port), "--ledger", str(tmp_path / f"{own.name}.jsonl"),
+                 "--tls-cert", f"{own}.pem", "--tls-key", f"{own}.key", "--tls-ca", str(pk / "ca.pem")]))
+            entries.append({"url": f"https://127.0.0.1:{port}", "ca": "pki/ca.pem", "cert": "pki/coordinator.pem",
+                            "key": "pki/coordinator.key"})
+        (tmp_path / "nodes.json").write_text(json.dumps(entries))
+        clients = coordinator.load_nodes(tmp_path / "nodes.json")
+        for c in clients:  # wait until each node answers
+            for _ in range(600):
+                try:
+                    c.get("/info")
+                    break
+                except httpx.TransportError:
+                    time.sleep(0.1)
+        cfg = fl.FLConfig(mode="flat", rounds=1, region_rounds=1, secagg="regional", min_k=3, lr=0.3)
+        net = coordinator.run(clients, cfg, log=lambda *_: None)
+        sim = fl.run([fl.Node(i, frames[i.hospital_id]) for i in hospitals], cfg)
+        np.testing.assert_allclose(net.weights, sim.weights, atol=1e-6)
+
+        url, other = entries[0]["url"] + "/v1/info", tmp_path / "other"
+        pki.init(other, [i.hospital_id for i in hospitals])  # a second, unrelated network
+        for caller in (_tls(pk / "ca.pem"), _tls(pk / "ca.pem", other / "coordinator"),  # no certificate; another CA's
+                       _tls(pk / "ca.pem", pk / f"hospital-{hospitals[1].hospital_id}")):  # a hospital's own
+            with pytest.raises(httpx.TransportError):
+                httpx.get(url, verify=caller)
+        with pytest.raises(httpx.ConnectError, match="CERTIFICATE_VERIFY_FAILED"):  # its node isn't in our network
+            httpx.get(url, verify=_tls(other / "ca.pem", other / "coordinator"))
+        assert clients[0].get("/info")["hospital_id"] == hospitals[0].hospital_id  # still up: TLS refused them
+    finally:
+        for p in procs:
+            p.terminate()
+        for p in procs:
+            p.wait()

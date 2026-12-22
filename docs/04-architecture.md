@@ -69,17 +69,17 @@ So the product has two parts: the node each hospital installs, and the coordinat
 There are two ways to run it:
 
 - **Simulator** (`harmonifl suite`): one program; each "hospital" is its own DuckDB file plus a Python `Node` object. All experiments E1–E11 run here.
-- **Networked** (since v0.7, `harmonifl node serve` + `harmonifl coordinate`): each hospital is its own HTTP service with its own policy file and ledger; the coordinator trains over the network with secure aggregation (X25519, HKDF, ChaCha20 masks). It reproduces the simulator's model to 1e-6. See [docs/17](17-networked-federation.md).
+- **Networked** (since v0.7, `harmonifl node serve` + `harmonifl coordinate`): each hospital is its own HTTP service with its own policy file and ledger; the coordinator trains over the network (mutual TLS) with secure aggregation (X25519, HKDF, ChaCha20 masks). It reproduces the simulator's model to 1e-6. See [docs/17](17-networked-federation.md).
 
 | Built | Not built yet |
 |---|---|
 | eICU and FHIR adapters to OMOP | Container images built and tested (Dockerfile written, not yet built) |
 | Per-hospital OMOP databases | Steward console |
 | Data-quality gate | A networked study that carries on without a dead node (each secure-aggregation round already does) |
-| Cohort and features | mTLS between nodes and coordinator (bearer tokens for now) |
+| Cohort and features | Certificate signing requests and revocation (mutual TLS uses one local CA that makes every key) |
 | Patient-level DP training | Real EHR integration (the CDS service is tested with synthetic FHIR requests) |
 | Per-tier secure aggregation with dropout recovery, in process and over HTTP | Topic 1 and Topic 2 on top of the query and policy layers |
-| Hospital node services and a networked coordinator | |
+| Hospital node services and a networked coordinator, with mutual TLS | |
 | Per-hospital policy files with enforcement | |
 | Policy-aware stratified count queries | |
 | Ledger (network-wide and per hospital) and privacy statement | |

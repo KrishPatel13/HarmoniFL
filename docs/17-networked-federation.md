@@ -5,23 +5,25 @@ Until v0.6 every hospital was a Python object inside one program. From v0.7 each
 ## Try it
 
 ```bash
-bash scripts/network_demo.sh runs/network_demo 3     # 6 hospital processes + coordinator, DP epsilon = 3
+bash scripts/network_demo.sh runs/network_demo 3     # 6 hospital processes + coordinator over mutual TLS, DP epsilon = 3
 cat runs/network_demo/run/report.md
 ```
 
-On the development machine (2 CPU cores) this trains 10 national rounds over 6 hospital processes in about 10 seconds and moves about 2.3 MB in total. Most of that is the encrypted Shamir shares of secure aggregation, which outweigh this small model's updates.
+On the development machine (2 CPU cores) this trains 10 national rounds over 6 hospital processes in about 10 seconds and moves about 2.3 MB of request and response bodies in total. Most of that is the encrypted Shamir shares of secure aggregation, which outweigh this small model's updates.
 
 By hand:
 
 ```bash
 harmonifl build-synthetic --out runs/net --small               # 6 synthetic hospitals
 harmonifl policy init --network runs/net/network               # one policy file per hospital
-harmonifl node serve --network runs/net/network --hospital 1 --port 9101 --token T &
+harmonifl pki init --network runs/net/network --out runs/net/pki   # certificates for mutual TLS
+harmonifl node serve --network runs/net/network --hospital 1 --port 9101 \
+  --tls-cert runs/net/pki/hospital-1.pem --tls-key runs/net/pki/hospital-1.key --tls-ca runs/net/pki/ca.pem &
 # ... one per hospital ...
-harmonifl coordinate --nodes nodes.json --out runs/net/run --epsilon 3
+harmonifl coordinate --nodes runs/net/nodes.json --out runs/net/run --epsilon 3
 ```
 
-`nodes.json` is a list of `{"url": "http://host:port", "token": "T"}`.
+`nodes.json` is a list of `{"url": "https://host:port", "ca": "pki/ca.pem", "cert": "pki/coordinator.pem", "key": "pki/coordinator.key"}`, with paths relative to `nodes.json`; add `"token": "T"` for a node started with `--token T`. A node started without the TLS flags serves plain HTTP, and its entry is just `{"url": "http://host:port", "token": "T"}`.
 
 ## What runs where
 
@@ -67,6 +69,20 @@ Nodes refuse:
 - a threshold that isn't a majority (with a majority, no story about who dropped can collect both secrets of one node);
 - a group, or a set of survivors, smaller than their policy's `min_secagg_k`, so a coordinator can't isolate one hospital in a small group or a small sum.
 
+## Authentication: mutual TLS
+
+`harmonifl pki init` makes a small certificate authority (CA) for the network (`harmonifl/pki.py`) and issues:
+
+| File | What it is | Allowed use |
+|---|---|---|
+| `ca.pem` | The network CA's certificate; its private key is never written, so nobody can issue more | Signs the others |
+| `hospital-<id>.pem`, `.key` | One per hospital node, valid for the names in `--hosts` (default `localhost`, `127.0.0.1`) | TLS server only |
+| `coordinator.pem`, `.key` | The coordinator | TLS client only |
+
+A node started with `--tls-cert`, `--tls-key` and `--tls-ca` serves HTTPS and completes a connection only for a client certificate the CA signed for client use. Only the coordinator's certificate is one, so another hospital can't call a node, even with its own certificate. The coordinator, given `ca`, `cert` and `key` in `nodes.json`, accepts a node only if the node's certificate comes from the same CA and names the host it dialled. Both ends are authenticated and the traffic is encrypted, so someone on the network between them can't read or change what they send (model weights, evaluation summaries, counts, normalisation statistics) or pose as either end.
+
+`test_nodes_over_mutual_tls_answer_only_the_coordinator` starts three real `harmonifl node serve` processes with TLS. A study over HTTPS gives the simulator's model, and the nodes drop a caller with no certificate, with a certificate from another CA, or with a hospital's own certificate; a coordinator from another network refuses the node. The three TLS flags go together: giving only some of them is an error, never a silent plain-HTTP node. A bearer token still works on top of TLS (the demo uses both). Private keys are written unencrypted, readable only by their owner.
+
 ## Same answer as the simulator
 
 `tests/test_network.py` runs the same network through the in-process simulator and through the HTTP nodes and checks that the trained weights agree to 1e-6, the best round is the same, and every hospital's epsilon matches, with and without DP. Everything measured in the simulator therefore carries over to the networked version.
@@ -81,7 +97,7 @@ Every node writes its own ledger (default: next to its database, `*.ledger.jsonl
 
 ## Limits
 
-- Authentication is a shared bearer token per node (issue #9); mTLS is the target.
+- Mutual TLS uses one local CA that makes every key (a real hospital would make its own key and send a signing request), has no revocation (replacing a certificate means a new `pki init` for everyone), and doesn't check a node's certificate against the hospital id it reports in `/info` (issue #9). `docker-compose.yml` still uses bearer tokens over plain HTTP.
 - Each secure-aggregation round survives nodes that stop answering, but the rest of a study doesn't yet: the coordinator still expects every node for the quality-gate verdicts, normalisation, evaluation and epsilon, so a study with a dead node stops at the next of those calls (issue #10).
 - The coordinator is trusted to send the right group membership; nodes defend only against groups that are too small.
 - Evaluation summaries are per hospital (pooled AUROC would need individual predictions to leave).

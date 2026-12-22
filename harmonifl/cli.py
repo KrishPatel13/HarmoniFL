@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import pathlib
 
-from . import experiments, share, synth
+from . import experiments, pki, share, synth
 from .network import build_network_from_eicu
 
 
@@ -51,6 +51,12 @@ def main(argv: list[str] | None = None) -> None:
     bs.add_argument("--out", required=True, help="writes OUT/network")
     bs.add_argument("--seed", type=int, default=0)
     bs.add_argument("--small", action="store_true", help="6 hospitals instead of the full synthetic network")
+    pk = sub.add_parser("pki", help="certificates for mutual TLS between hospital nodes and the coordinator")
+    pk_sub = pk.add_subparsers(dest="pki_cmd", required=True)
+    pk_init = pk_sub.add_parser("init", help="write OUT/ca.pem, a certificate per hospital and one for the coordinator")
+    pk_init.add_argument("--network", required=True, help="a network directory with registry.json")
+    pk_init.add_argument("--out", required=True)
+    pk_init.add_argument("--hosts", default=",".join(pki.HOSTS), help="names the node certificates are valid for")
     nd = sub.add_parser("node", help="run one hospital as a separate HTTP service")
     nd_sub = nd.add_subparsers(dest="node_cmd", required=True)
     ns = nd_sub.add_parser("serve")
@@ -61,8 +67,12 @@ def main(argv: list[str] | None = None) -> None:
     ns.add_argument("--policy", default=None, help="default: NETWORK/policies/<hospital>.json, else defaults")
     ns.add_argument("--token", default=None, help="bearer token callers must send (or env HARMONIFL_NODE_TOKEN)")
     ns.add_argument("--ledger", default=None, help="this hospital's own ledger (default next to its database)")
+    ns.add_argument("--tls-cert", default=None, help="this node's certificate from `pki init`: serve mutual TLS")
+    ns.add_argument("--tls-key", default=None, help="this node's private key")
+    ns.add_argument("--tls-ca", default=None, help="the network CA; callers need a client certificate it signed")
     co = sub.add_parser("coordinate", help="run a federated study against hospital nodes over HTTP")
-    co.add_argument("--nodes", required=True, help='nodes.json: [{"url": ..., "token": ...}, ...]')
+    co.add_argument("--nodes", required=True, help='nodes.json: [{"url": ..., "token": ..., "ca": ..., "cert": ..., '
+                                                   '"key": ...}, ...]')
     co.add_argument("--out", required=True)
     co.add_argument("--mode", choices=("hier", "flat"), default="hier")
     co.add_argument("--rounds", type=int, default=10)
@@ -133,16 +143,26 @@ def main(argv: list[str] | None = None) -> None:
                                     stays_per_hospital=(200, 350))
         infos = build_network(synth.generate(cfg), pathlib.Path(a.out) / "network")
         print(f"built {len(infos)} synthetic hospitals under {a.out}/network")
+    elif a.cmd == "pki":
+        from .network import load_registry
+        ids = [i.hospital_id for i in load_registry(a.network)]
+        pki.init(a.out, ids, tuple(h for h in a.hosts.split(",") if h))
+        print(f"wrote a CA, {len(ids)} hospital certificates and a coordinator certificate under {a.out}")
     elif a.cmd == "node":
         import os
+        import ssl
 
         import uvicorn
 
         from .node_service import create_app, from_network
+        tls = {"ssl_certfile": a.tls_cert, "ssl_keyfile": a.tls_key, "ssl_ca_certs": a.tls_ca}
+        if any(tls.values()) and not all(tls.values()):  # never fall back to plain HTTP by accident
+            p.error("--tls-cert, --tls-key and --tls-ca go together (mutual TLS)")
         node = from_network(a.network, a.hospital, a.policy, a.ledger)
         token = a.token or os.environ.get("HARMONIFL_NODE_TOKEN")
         print(f"hospital {a.hospital} ({node.id}) serving on {a.host}:{a.port}; policy {node.policy.digest[:12]}")
-        uvicorn.run(create_app(node, token), host=a.host, port=a.port, log_level="warning")
+        uvicorn.run(create_app(node, token), host=a.host, port=a.port, log_level="warning",
+                    **(dict(tls, ssl_cert_reqs=ssl.CERT_REQUIRED) if a.tls_ca else {}))
     elif a.cmd == "coordinate":
         import json
 

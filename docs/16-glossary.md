@@ -30,6 +30,7 @@
 | **Coordinator** | The network-side program that runs a study against hospital nodes (`harmonifl coordinate`) |
 | **Membership inference** | Attack that guesses whether a person was in the training data |
 | **min_k** | Minimum number of hospitals in a secure-aggregation group |
+| **Mutual TLS (mTLS)** | TLS where both ends show a certificate signed by a certificate authority (CA) the other trusts; here a hospital node answers only the coordinator's certificate |
 | **OMOP CDM** | OHDSI's Observational Medical Outcomes Partnership Common Data Model: a standard set of tables and concepts for health data |
 | **One-run audit** | Steinke, Nasr & Jagielski (2023): insert canaries, train once, derive a lower bound on ε |
 | **Opacus** | PyTorch library for DP-SGD |
