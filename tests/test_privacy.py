@@ -1,10 +1,14 @@
 import secrets
+from fractions import Fraction
 
 import numpy as np
 import pytest
 import torch
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+from opacus.data_loader import DPDataLoader
+from scipy import stats
+from torch.utils.data import DataLoader, TensorDataset
 
 from harmonifl import dp as dpmod
 from harmonifl import fl
@@ -136,28 +140,59 @@ def test_dp_hits_target_epsilon(nodes):
     assert np.all(eps <= 2.0 + 1e-3) and np.all(eps > 1.9)
 
 
-def test_torch_generator_gets_a_whole_state_from_the_os(monkeypatch):
-    """DP-SGD on a node draws from all 624 words of torch's Mersenne Twister, taken from the operating system:
-    torch keeps only 32 bits of a seed, and 2**32 seeds can all be tried."""
-    torch.manual_seed(5)
-    a = torch.rand(8)
-    torch.manual_seed(5 + 2 ** 40)
-    assert torch.equal(torch.rand(8), a)  # the bits above 32 made no difference
-    words = np.random.default_rng(1).integers(0, 2 ** 32, 624, dtype=np.uint32)
-    real = secrets.token_bytes
-    monkeypatch.setattr(secrets, "token_bytes", lambda n: words.tobytes() if n == 4 * 624 else real(n))
-    first = []
-    for seed in (0, 1):  # whatever came before, including the normal sample torch caches after a randn
-        torch.manual_seed(seed)
-        torch.randn(1)
-        dpmod.seed_torch_from_os()
-        first.append(torch.randn(1))
-    assert torch.equal(first[0], first[1])
-    dpmod.seed_torch_from_os()
-    mt = np.random.MT19937()  # numpy's Mersenne Twister with the same 624 words, mixed before its first output
-    mt.state = {"bit_generator": "MT19937", "state": {"key": words, "pos": 624}}
-    expected = ((mt.random_raw(5000) & 0xFFFFFF) * 2.0 ** -24).astype(np.float32)  # torch's float from 32 bits
-    np.testing.assert_array_equal(torch.rand(5000).numpy(), expected)
+def test_os_gaussian_is_normal_and_comes_only_from_the_os(monkeypatch):
+    """DP-SGD noise on a node is N(0, std**2) from the operating system's cryptographic generator and nothing else,
+    four Box-Muller samples per value (Opacus' secure_mode, without torchcsprng): torch's generator plays no part."""
+    stream, asked = [], []
+    monkeypatch.setattr(secrets, "token_bytes", lambda n: asked.append(n) or stream[0].bytes(n))
+    ref = torch.zeros(400, 500)
+    draws = []
+    for torch_seed in (0, 1):
+        stream[:] = [np.random.default_rng(0)]
+        torch.manual_seed(torch_seed)
+        draws.append(dpmod.os_gaussian(2.5, ref))
+    z = draws[0]
+    assert torch.equal(draws[1], z) and z.dtype == ref.dtype and z.shape == ref.shape
+    assert asked == [32 * ref.numel()] * 2  # four 64-bit draws per value
+    assert stats.kstest(z.numpy().ravel() / 2.5, "norm").pvalue > 0.01
+    stream[:] = [np.random.default_rng(1)]
+    assert not torch.equal(dpmod.os_gaussian(2.5, ref), z)
+
+
+def test_node_dp_noise_has_the_size_of_opacus_noise(nodes):
+    """A node's DP-SGD step adds noise of the size Opacus' does: with every patient in one batch (q = 1, so the
+    clipped gradient sum is fixed), the update's spread is lr * sigma * C / n, with torch's seeded generator as in
+    the simulator and with the operating system's on a node."""
+    node = nodes[0]
+    f = node.raw["train"].shape[1]
+    node.set_normalization(np.zeros(f), np.ones(f))
+    node.sigma = 2.0
+    cfg = fl.FLConfig(mode="flat", lr=0.5, batch_size=10 ** 6, dp=dpmod.DPConfig(max_grad_norm=0.25))
+    for seeds in (range(300), [None] * 300):
+        spread = np.std([fl.local_train(node, np.zeros(f + 1), cfg, round_seed=s) for s in seeds], axis=0).mean()
+        assert spread == pytest.approx(cfg.lr * node.sigma * cfg.dp.max_grad_norm / node.n(), rel=0.05)
+
+
+@pytest.mark.parametrize("n", [20, 300, 2950])  # q = 1; q = 1/10; q = 1/93, where Opacus' loader gives 92 batches
+def test_os_poisson_loader_keeps_opacus_batches_and_never_exceeds_its_rate(monkeypatch, n):
+    """A node's Poisson batches come from the operating system: as many per epoch as Opacus' loader gives, and each
+    patient in each with probability at most Opacus' rate q, the one the accounting uses, and within 2**-64 of it."""
+    template = DPDataLoader.from_data_loader(
+        DataLoader(TensorDataset(torch.arange(n, dtype=torch.float32)[:, None], torch.zeros(n)), batch_size=32))
+    q = template.sample_rate
+    assert q == dpmod.sample_rate(n, 32)
+    cut = int(dpmod.OSPoissonLoader(template).below) + 1  # a 64-bit draw below this puts the patient in the batch
+    assert Fraction(cut - 1, 2 ** 64) < Fraction(q) and Fraction(cut, 2 ** 64) <= Fraction(q)
+    stream = np.random.default_rng(0)
+    monkeypatch.setattr(secrets, "token_bytes", lambda k: stream.bytes(k))
+    batches = [xb for _ in range(20) for xb, _ in dpmod.OSPoissonLoader(template)]
+    assert len(batches) == 20 * len(template)
+    draws = n * len(batches)
+    assert abs(sum(map(len, batches)) / draws - q) <= 5 * (q * (1 - q) / draws) ** 0.5
+    for fill, joined in ((b"\x00", n), (b"\xff", n if q == 1 else 0)):  # the lowest and the highest draw
+        monkeypatch.setattr(secrets, "token_bytes", lambda k, fill=fill: fill * k)
+        xb, yb = next(iter(dpmod.OSPoissonLoader(template)))
+        assert xb.shape == (joined, 1) and len(yb) == joined
 
 
 def test_one_run_bound_and_no_noise_power(nodes):

@@ -16,6 +16,8 @@ import numpy as np
 import torch
 from opacus.accountants import RDPAccountant
 from opacus.accountants.utils import get_noise_multiplier
+from opacus.optimizers import DPOptimizer
+from opacus.optimizers.optimizer import _check_processed_flag, _mark_as_processed
 
 
 @dataclass(frozen=True)
@@ -54,23 +56,40 @@ def epsilon_spent(sigma: float, q: float, steps: int, delta: float) -> float:
     return float(acc.get_epsilon(delta))
 
 
-# torch's CPU generator state (`torch.get_rng_state()`, 5,056 bytes): a Mersenne Twister's 624 32-bit words,
-# each kept in 8 bytes, the counters saying where its next output comes from, and flags for cached normal samples
-_TORCH_STATE = np.dtype({"names": ["seed", "left", "seeded", "next", "words", "normal_valid", "float_normal_valid"],
-                         "formats": ["u8", "i4", "i4", "u8", ("u8", 624), "i4", "u1"],
-                         "offsets": [0, 8, 12, 16, 24, 5040, 5052], "itemsize": 5056})
+class OSPoissonLoader:
+    """The batches of Opacus' Poisson-sampling `loader`, drawn from the operating system's cryptographic generator
+    instead of torch's: as many per epoch, and each patient in each batch independently with probability
+    floor(q * 2**64) / 2**64, which is at most Opacus' rate q, the one the accounting uses, and less by under 2**-64."""
+
+    def __init__(self, loader):
+        self.X, self.y = loader.dataset.tensors
+        self.steps, self.below = len(loader), np.uint64(int(loader.sample_rate * 2.0 ** 64) - 1)
+
+    def __iter__(self):
+        for _ in range(self.steps):
+            draws = np.frombuffer(secrets.token_bytes(8 * len(self.X)), np.uint64)  # one 64-bit draw per patient
+            idx = torch.from_numpy(np.flatnonzero(draws <= self.below))
+            yield self.X[idx], self.y[idx]
 
 
-def seed_torch_from_os() -> None:
-    """Give torch's default generator, which Opacus uses for Poisson sampling and noise, a whole new state from
-    the operating system: all 624 words of its Mersenne Twister, 19,968 bits.
+def os_gaussian(std: float, reference: torch.Tensor) -> torch.Tensor:
+    """Gaussian noise N(0, std**2) shaped like `reference`, from the operating system's cryptographic generator, and
+    hardened against floating-point attacks as Opacus' `secure_mode` is (Holohan and Braghin 2021): each value is
+    the sum of four Box-Muller samples, halved."""
+    n = reference.numel()
+    u = (np.frombuffer(secrets.token_bytes(32 * n), np.uint64) >> np.uint64(11)) * 2.0 ** -53  # 4n uniforms in [0, 1)
+    r, theta = np.sqrt(-2 * np.log(1 - u[:2 * n])), 2 * np.pi * u[2 * n:]
+    z = np.concatenate([r * np.cos(theta), r * np.sin(theta)])  # 4n independent standard normals
+    return torch.from_numpy(std * z.reshape(4, n).sum(0) / 2).to(reference.dtype).reshape(reference.shape)
 
-    `torch.manual_seed` keeps only 32 bits of any seed, so someone who saw one hospital's update and knew its
-    other patients could try all 2**32 seeds; a state drawn in full can't be searched. As after seeding, the
-    generator mixes the words before its first output, and no cached normal sample survives from before.
-    """
-    state = torch.get_rng_state().numpy().copy()
-    s = state.view(_TORCH_STATE)
-    s["words"][0] = np.frombuffer(secrets.token_bytes(4 * 624), np.uint32)
-    s["seed"], s["left"], s["seeded"], s["next"], s["normal_valid"], s["float_normal_valid"] = 0, 1, 1, 0, 0, 0
-    torch.set_rng_state(torch.from_numpy(state))
+
+class OSNoiseDPOptimizer(DPOptimizer):
+    """Opacus' DP-SGD step (clip, sum, add noise, scale), with its noise from `os_gaussian` instead of torch's
+    generator: Opacus' own `secure_mode` would do the same, but needs `torchcsprng`, which isn't installed."""
+
+    def add_noise(self):
+        for p in self.params:
+            _check_processed_flag(p.summed_grad)
+            noise = os_gaussian(self.noise_multiplier * self.max_grad_norm, p.summed_grad)
+            p.grad = (p.summed_grad + noise).view_as(p)
+            _mark_as_processed(p.summed_grad)

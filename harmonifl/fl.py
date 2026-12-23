@@ -160,7 +160,7 @@ def bce(y: np.ndarray, p: np.ndarray) -> float:
 
 
 def local_train(node: Node, w: np.ndarray, cfg: FLConfig, round_seed: int | None) -> np.ndarray:
-    if round_seed is not None:  # None: the caller set torch's generator (a hospital node under DP)
+    if round_seed is not None:  # None: a hospital node under DP, whose sampling and noise come from the OS
         torch.manual_seed(round_seed)
     model = make_model(cfg.model, node.X["train"].shape[1])
     vector_to_parameters(torch.tensor(w, dtype=torch.float32), model.parameters())
@@ -172,6 +172,10 @@ def local_train(node: Node, w: np.ndarray, cfg: FLConfig, round_seed: int | None
         model_t, opt, loader = engine.make_private(
             module=model, optimizer=opt, data_loader=DataLoader(data, batch_size=cfg.batch_size),
             noise_multiplier=node.sigma, max_grad_norm=cfg.dp.max_grad_norm, poisson_sampling=True)
+        if round_seed is None:  # Opacus' batches and step, their randomness from the OS instead of torch's generator
+            loader = dpmod.OSPoissonLoader(loader)
+            opt = dpmod.OSNoiseDPOptimizer(opt.original_optimizer, noise_multiplier=opt.noise_multiplier,
+                                           max_grad_norm=opt.max_grad_norm, expected_batch_size=opt.expected_batch_size)
     else:
         model_t = model
         loader = DataLoader(data, batch_size=cfg.batch_size, shuffle=True,
