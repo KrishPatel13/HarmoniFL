@@ -76,31 +76,31 @@ What it shows:
 
 So on this synthetic network: if you need good *ranking* at ε ≥ 3, DP synthetic data is competitive; if you need trustworthy *probabilities*, or ε near 1, federated learning is better. Whether the ranking result survives on real eICU, with richer dependencies between features, is the real question.
 
-## Tree vs class-conditional synthesizer (small synthetic network, 2 seeds)
+## Tree vs class-conditional synthesizer (small synthetic network, 5 seeds)
 
-This comparison uses the `harmonifl build-synthetic --small` network: 6 hospitals with 83–249 training patients each, 2–28 of whom died. Both synthesizers run on the same splits and seeds, and E12's trainer is used throughout. This is a different, smaller network from the table above, so compare rows only within this table.
+This comparison uses the `harmonifl build-synthetic --small` network: 6 hospitals with 83–249 training patients each, 2–28 of whom died. Both synthesizers run on the same splits and seeds, and E12's trainer is used throughout. A seed changes the training randomness and the synthesizers' noise, not the patient splits. This is a different, smaller network from the table above, so compare rows only within this table. Full table with every SD: [results/e8_e12_5_seeds.md](results/e8_e12_5_seeds.md).
 
 | Arm | ε per hospital | AUROC | Worst hospital | Cal. slope | Cal. in the large | Brier |
 |---|---|---|---|---|---|---|
 | E12 reference: pooled real data, E12's trainer | — | 0.786 | 0.840 | 0.56 | −0.13 | 0.072 |
 | E12 reference: pooled real data binned like E12 | — | 0.759 | 0.790 | 0.48 | −0.08 | 0.074 |
-| E12 reference: class-conditional generator, no noise | — | 0.857 ± 0.007 | 0.835 | 0.14 | −1.01 | 0.104 |
-| E12 reference: tree generator, no noise | — | 0.855 ± 0.017 | 0.828 | 0.28 | −0.75 | 0.090 |
-| **Class-conditional** DP synthetic data | 1 | 0.626 ± 0.067 | 0.662 | 0.14 | −0.30 | 0.097 |
-| **Tree** DP synthetic data | 1 | 0.663 ± 0.035 | 0.632 | 0.20 | −0.39 | 0.099 |
-| **Class-conditional** DP synthetic data | 3 | 0.801 ± 0.006 | 0.732 | 0.20 | −0.54 | 0.099 |
-| **Tree** DP synthetic data | 3 | 0.671 ± 0.169 | 0.568 | 0.22 | −0.19 | 0.089 |
-| **Class-conditional** DP synthetic data | 8 | 0.854 ± 0.028 | 0.813 | 0.19 | −1.39 | 0.106 |
-| **Tree** DP synthetic data | 8 | 0.820 ± 0.023 | 0.777 | 0.25 | −1.19 | 0.104 |
+| E12 reference: class-conditional generator, no noise | — | 0.866 ± 0.017 | 0.849 | 0.15 | −1.33 | 0.099 |
+| E12 reference: tree generator, no noise | — | 0.853 ± 0.016 | 0.830 | 0.28 | −0.81 | 0.091 |
+| **Class-conditional** DP synthetic data | 1 | 0.628 ± 0.102 | 0.637 | 0.16 | −0.45 | 0.104 |
+| **Tree** DP synthetic data | 1 | 0.650 ± 0.201 | 0.618 | 0.15 | −0.29 | 0.095 |
+| **Class-conditional** DP synthetic data | 3 | 0.779 ± 0.051 | 0.728 | 0.21 | −0.75 | 0.104 |
+| **Tree** DP synthetic data | 3 | 0.738 ± 0.105 | 0.680 | 0.33 | −0.28 | 0.086 |
+| **Class-conditional** DP synthetic data | 8 | 0.844 ± 0.023 | 0.823 | 0.17 | −1.18 | 0.103 |
+| **Tree** DP synthetic data | 8 | 0.830 ± 0.019 | 0.809 | 0.31 | −0.82 | 0.096 |
 
 What it shows:
 
-- **Without noise, the tree generator ranks just as well (0.855 vs 0.857) and is better calibrated** (slope 0.28 vs 0.14, Brier 0.090 vs 0.104). In the class-conditional generator's rows, a measurement's mean, min and max each carry the outcome signal independently. A model trained on those rows counts the same evidence three times, so its probabilities come out too extreme. In the tree's rows, min, max and the missing flag depend on the outcome only through their mean, so each measurement counts once.
-- **Keeping the within-measurement correlations doesn't remove the advantage over training on real rows** (0.855–0.857 vs 0.786). So that advantage most likely comes from what both generators still share: measurements are independent of each other given the outcome, on a network where one latent severity score drives every measurement.
-- **Under DP, the tree generator is no better on this network, and it's less stable.** At ε = 8 it scores 0.820 vs 0.854. At ε = 3 it ranges from 0.79 to 0.55 across the two seeds. Both get the same noise per count (std ≈ 12 at ε = 3), but the tree puts the outcome into only 20 of its 74 tables, against all 74 for the class-conditional synthesizer. So it has fewer independent noisy looks at the outcome to average over. Its 5 × 5 tables also spread each hospital's few patients over more cells.
-- **Calibration stays the synthetic route's weak point with either synthesizer.** With noise, the slopes are 0.14–0.25 (1 is ideal).
+- **Without noise, the tree generator ranks about as well (0.853 vs 0.866; ahead in 2 of 5 seeds) and is better calibrated** (slope 0.28 vs 0.15, higher in every seed; Brier 0.091 vs 0.099). In the class-conditional generator's rows, a measurement's mean, min and max each carry the outcome signal independently. A model trained on those rows counts the same evidence three times, so its probabilities come out too extreme. In the tree's rows, min, max and the missing flag depend on the outcome only through their mean, so each measurement counts once.
+- **Keeping the within-measurement correlations doesn't remove the advantage over training on real rows** (0.853–0.866 vs 0.786). So that advantage most likely comes from what both generators still share: measurements are independent of each other given the outcome, on a network where one latent severity score drives every measurement.
+- **Under DP, the tree generator ranks slightly worse at ε = 3 and 8 and has the worst single runs.** At ε = 8 it scores 0.830 vs 0.844 and is ahead in 1 of 5 seeds. At ε = 3 it scores 0.738 vs 0.779 and is ahead in 2 of 5 seeds; one seed collapses to 0.55. At ε = 1 both are unreliable (per-seed AUROC 0.51–0.78 class-conditional, 0.32–0.82 tree); the tree is ahead in 4 of 5 seeds but has the one run below chance. Both get the same noise per count (std ≈ 12 at ε = 3), but the tree puts the outcome into only 20 of its 74 tables, against all 74 for the class-conditional synthesizer. So it has fewer independent noisy looks at the outcome to average over. Its 5 × 5 tables also spread each hospital's few patients over more cells.
+- **The tree's calibration advantage survives DP at ε = 3 and 8** (slope 0.31–0.33 vs 0.17–0.21, Brier 0.086–0.096 vs 0.103–0.104). **But calibration stays the synthetic route's weak point with either synthesizer:** with noise, the slopes are 0.15–0.33 (1 is ideal).
 
-These hospitals are tiny. At ε ≤ 3, noise of std ≈ 12 or more per count swamps their 2–28 training deaths: a hospital's synthetic death count can come out as 0 or as 50. Two seeds show a direction, not a ranking. Automation queue item 5 reruns E12 with 5 seeds.
+These hospitals are tiny. At ε ≤ 3, noise of std ≈ 12 or more per count swamps their 2–28 training deaths: a hospital's synthetic death count can come out as 0 or as 50. Across seeds the spread at ε ≤ 3 is as large as the gaps between the two synthesizers, so read the ranking differences as tendencies. Compared with two seeds, the tree's ε = 3 collapse turns out to be one seed in five, and at ε = 1 the tree is ahead more often than not. Seed 3 at ε = 1 first scored 0.50 for both synthesizers because intercept recalibration diverged; that is fixed ([results](results/e8_e12_5_seeds.md)).
 
 
 ## Limits

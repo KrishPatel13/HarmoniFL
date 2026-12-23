@@ -48,25 +48,28 @@ On the synthetic network we planted four faults (`synth.inject_fault`):
 
 The gate excluded exactly hospitals 1, 2, 6 and 7, and flagged no clean hospital (`test_faults_fail_the_gate`).
 
-## What E8 shows so far
+## What E8 shows
 
-E8, 2 seeds, scored on the clean hospitals, no recalibration (so calibration damage stays visible):
+E8, 5 seeds, on the 15-hospital network of `harmonifl demo`, scored on the clean hospitals, no recalibration (so calibration damage stays visible). Full table: [results/e8_e12_5_seeds.md](results/e8_e12_5_seeds.md).
 
 | Arm | AUROC | Calibration in the large | Calibration slope | Brier |
 |---|---|---|---|---|
-| No faults (reference) | 0.780 ± 0.003 | −0.93 ± 0.00 | 1.31 | 0.079 |
-| Faulty sites, no gate | 0.788 ± 0.004 | −1.00 ± 0.00 | 1.29 | 0.081 |
-| Faulty sites, gate on | 0.774 ± 0.006 | −0.91 ± 0.01 | 1.35 | 0.079 |
+| No faults (reference) | 0.779 ± 0.004 | −0.94 ± 0.02 | 1.27 | 0.080 |
+| Faulty sites, no gate | 0.787 ± 0.004 | −1.01 ± 0.02 | 1.26 | 0.081 |
+| Faulty sites, gate on | 0.771 ± 0.006 | −0.90 ± 0.02 | 1.34 | 0.079 |
 
-- **Ranking:** the faulty sites don't hurt AUROC on clean hospitals; including them even scores slightly higher, probably because their otherwise usable patients add data. Excluding them costs a little.
-- **Calibration:** the faulty sites shift calibration-in-the-large by about −0.07 (predicted risks too high) and raise the Brier score; with the gate on, both are back at the no-fault reference.
+- **Ranking:** the faulty sites don't hurt AUROC on clean hospitals. Including them scores slightly higher in every seed (+0.006 to +0.010), probably because their otherwise usable patients add data. Excluding them costs a little (−0.004 to −0.014).
+- **Calibration:** in every seed the faulty sites shift calibration-in-the-large by −0.06 to −0.08 (predicted risks too high) and raise the Brier score by about 0.002. With the gate on, the Brier score is back at the no-fault reference (within 0.001) and calibration-in-the-large is 0.01 to 0.06 above it.
 - All three arms sit near −0.9 because E8 skips recalibration; compare arms with each other, not with 0.
+- A seed changes the training randomness, not the patient splits, so ± is training noise, not test-set sampling error.
 
-So the honest claim is now: **the gate catches broken sites and keeps their faults from distorting calibration; it doesn't improve ranking.** Two seeds is still thin; run 5 for the report.
+So the honest claim, now over 5 seeds: **the gate catches broken sites and keeps their faults from distorting calibration; it doesn't improve ranking.**
+
+E8 needs a network where at least 3 clean hospitals share a secure-aggregation group after the gate. On the 6-hospital `--small` network its four faults take both Midwest and both South hospitals, so the gate-on arm stops: 2 West hospitals are fewer than the minimum of 3.
 
 ## Known gaps
 
 1. ~~The network death-share counts were summed in plain view~~ Fixed in v0.6: secure aggregation per region (#1).
 2. ~~Two check values were raw counts that could be under 11~~ Fixed in v0.6: pass/fail only unless 0 (#2).
 3. **Thresholds are DataQualityDashboard-style defaults**, not calibrated on real eICU (#25).
-4. **E8 has 2 seeds in the demo**; the suite now runs it for every seed and reports calibration-in-the-large (#4). Use 5 seeds for the report.
+4. ~~**E8 has 2 seeds in the demo**~~ Fixed: 5 seeds, and the suite runs it for every seed and reports calibration-in-the-large (#4).

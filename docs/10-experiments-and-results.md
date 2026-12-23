@@ -66,17 +66,17 @@ Full output: [results/demo_results.md](results/demo_results.md) (v0.5, 3 seeds).
 
 ## E12: synthetic data vs federated vs central
 
-At ε ≥ 3, pooled DP synthetic data ranks patients better than federated DP (AUROC 0.76 vs 0.70–0.71), but its probabilities are badly calibrated (slope 0.15–0.26, Brier ≈ 0.10 vs 0.083). The ranking gain comes from the generator's naive-Bayes structure, not the data: the same generator without noise already scores 0.756. At ε = 1 synthetic data collapses (0.625, worst hospital 0.40). A second synthesizer keeps the correlations within each measurement (pairwise marginals on a fixed public tree). On the small network without noise it ranks as well and is better calibrated (slope 0.28 vs 0.14). Under DP it ranks worse and varies more (ε = 8: 0.820 vs 0.854; 2 seeds). Full tables and caveats: [docs/19](19-synthetic-vs-federated.md).
+At ε ≥ 3, pooled DP synthetic data ranks patients better than federated DP (AUROC 0.76 vs 0.70–0.71), but its probabilities are badly calibrated (slope 0.15–0.26, Brier ≈ 0.10 vs 0.083). The ranking gain comes from the generator's naive-Bayes structure, not the data: the same generator without noise already scores 0.756. At ε = 1 synthetic data collapses (0.625, worst hospital 0.40). A second synthesizer keeps the correlations within each measurement (pairwise marginals on a fixed public tree). On the 6-hospital small network over 5 seeds, it is better calibrated without noise and at ε = 3 and 8 (slope 0.28–0.33 vs 0.15–0.21). It ranks about as well without noise (0.853 vs 0.866) and slightly worse at ε = 3 and 8 (ε = 8: 0.830 vs 0.844), and its worst runs are worse (0.55 at ε = 3, 0.32 at ε = 1). Full tables and caveats: [docs/19](19-synthetic-vs-federated.md).
 
-## E8: faults vs the quality gate (2 seeds, clean hospitals only, no recalibration)
+## E8: faults vs the quality gate (5 seeds, clean hospitals only, no recalibration)
 
 | Arm | AUROC | Calibration in the large | Brier |
 |---|---|---|---|
-| No faults | 0.780 ± 0.003 | −0.93 ± 0.00 | 0.079 |
-| Faulty sites, no gate | 0.788 ± 0.004 | −1.00 ± 0.00 | 0.081 |
-| Faulty sites, gate on | 0.774 ± 0.006 | −0.91 ± 0.01 | 0.079 |
+| No faults | 0.779 ± 0.004 | −0.94 ± 0.02 | 0.080 |
+| Faulty sites, no gate | 0.787 ± 0.004 | −1.01 ± 0.02 | 0.081 |
+| Faulty sites, gate on | 0.771 ± 0.006 | −0.90 ± 0.02 | 0.079 |
 
-The faults don't hurt ranking but shift calibration (about −0.07 in calibration-in-the-large) and the Brier score; the gate removes that shift. See [the quality-gate doc](07-data-quality-gate.md#what-e8-shows-so-far). Since v0.6 every table also reports calibration-in-the-large (0 is ideal; negative means predicted risks are too high).
+The faults don't hurt ranking, but in every seed they shift calibration-in-the-large (by −0.06 to −0.08) and raise the Brier score; the gate removes that shift. See [the quality-gate doc](07-data-quality-gate.md#what-e8-shows) and the [full table](results/e8_e12_5_seeds.md). Since v0.6 every table also reports calibration-in-the-large (0 is ideal; negative means predicted risks are too high).
 
 ## Audits
 
@@ -87,12 +87,11 @@ See [Privacy](09-privacy.md#audits-audit). Summary: with noise off the one-run a
 - Results are identical across three separate processes (deterministic seeding).
 - Hierarchical FedAvg with one regional round equals flat FedAvg.
 - DP ε matches Opacus' own accountant.
-- Federated recalibration matches scikit-learn to a relative 1e-3.
+- Federated recalibration matches scikit-learn to a relative 1e-3. Intercept recalibration finds the exact intercept even for a model whose risks are far off, where plain Newton steps diverge.
 - The networked federation (separate HTTP services) reproduces the simulator's weights to 1e-6 ([docs/17](17-networked-federation.md)).
 - 44 automated tests pass.
 
 ## What to run next
 
-- E8 over 5 seeds (the suite now runs it for every seed).
 - All arms over 5 seeds on real eICU (on your own machine), then share only `shareable_summary.md`.
 - A synthetic-data arm (train on pooled DP synthetic data) to compare synthetic vs federated vs central, as discussed with Helen.

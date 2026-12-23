@@ -84,4 +84,6 @@ Documentation for every step, pushed to GitHub with 32 issues in six milestones.
 - The same recovery over HTTP: a share round (shares encrypted to each holder under a second key pair per node) and a reveal round; a node shut down mid-round leaves the exact sum of the others (#10).
 - Mutual TLS between hospital nodes and the coordinator: `harmonifl pki init` issues a local CA's certificates; a node answers only the coordinator's certificate, and the coordinator only nodes of its own network (#9).
 - E12's second synthesizer: pairwise marginals on a fixed public tree, at the same √75 sensitivity and noise as the first. Without noise it ranks as well and is better calibrated; under DP on the small network the class-conditional one ranks better (#18).
-- 66 tests pass.
+- E8 and E12 over 5 seeds ([results](results/e8_e12_5_seeds.md)). E8: in every seed the faulty sites shift calibration and the gate removes the shift, without improving ranking (#4). E12 on the small network: the tree synthesizer stays better calibrated and ranks slightly worse at ε = 3 and 8 (#18).
+- Intercept recalibration no longer diverges for a model whose risks are far off: a Newton step that leaves the bracket of intercepts already seen becomes a bisection. Before, seed 3 of E12 at ε = 1 scored AUROC 0.50 with both synthesizers.
+- 67 tests pass.
