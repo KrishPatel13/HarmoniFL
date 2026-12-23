@@ -57,7 +57,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 72 tests, ~2 min on a laptop
+pytest -q                                   # 74 tests, ~2 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
@@ -103,7 +103,7 @@ No GPU or cluster is needed.
 | Experiments | `experiments.py`, `figures.py`, `cli.py` | E1–E11, seeds, tuning, figures | `harmonifl demo` |
 | Decision support | `cds.py` | HL7 CDS Hooks `patient-view` service | `tests/test_cds.py` |
 | Sharing | `share.py` | Aggregates-only summary for real runs | `tests/test_share.py` |
-| DUA guard | `scripts/check_no_data.py` | Pre-commit hook that blocks data files | `test_guard_blocks_data_files` |
+| DUA guard | `scripts/check_no_data.py` | Pre-commit hook that blocks data files | `test_guard_blocks_data_files`, `test_guard_works_as_the_documented…` |
 | Policy layer | `policy.py` | Per-hospital policy files, enforcement, refusals, count budget kept in the ledger | `tests/test_policy_query.py` |
 | Query layer | `query.py` | Stratified counts at the detail each policy allows, noise, suppression | `test_query_widens_age_bands…` |
 | Hospital node service | `node_service.py` | One hospital as an HTTP API; secure aggregation over HTTP that survives a node dying mid-round; its own ledger | `tests/test_network.py` |
@@ -141,7 +141,7 @@ No GPU or cluster is needed.
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                72 tests (pytest)
+tests/                74 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)
