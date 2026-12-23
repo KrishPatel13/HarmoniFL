@@ -200,7 +200,7 @@ def _row(name: str, res: fl.RunResult, ev: dict) -> dict:
             "worst_hospital_auroc": ev["worst_hospital_auroc"],
             "epsilon_max": max(res.epsilons.values()) if res.epsilons else None,
             "best_round": res.best_round, "bytes_up": sum(res.bytes_up.values()) if res.bytes_up else 0,
-            "thin_groups": res.thin_groups, "seconds": round(res.seconds, 1)}
+            "thin_groups": res.thin_groups, "seconds": round(res.seconds, 1), "reliability": ev["reliability"]}
 
 
 def run_suite(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None = None, seeds=(0,),
@@ -484,7 +484,7 @@ def report(out: dict) -> str:
               "E10/E11 reuse E5/E7's model with each hospital's own intercept, fitted and kept on site. "
               "E12 trains on pooled DP synthetic data (one release per hospital at the same epsilon as E7), "
               "so compare it with E7 at equal epsilon and with E2. "
-              "Figures: `figures/privacy_utility.svg`, `figures/arms.svg`."]
+              "Figures: `figures/privacy_utility.svg`, `figures/arms.svg`, `figures/reliability.svg`."]
     if "e8" in out:
         e8 = out["e8"]
         lines += ["", "## E8: harmonisation faults vs the DQ gate (evaluated on clean hospitals only)", "",

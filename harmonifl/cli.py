@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> None:
 
         from .figures import make_figures
         make_figures(json.loads((pathlib.Path(a.run) / "results.json").read_text()), pathlib.Path(a.run) / "figures")
-        print(f"wrote {a.run}/figures/privacy_utility.svg and arms.svg")
+        print(f"wrote {a.run}/figures/privacy_utility.svg, arms.svg and reliability.svg")
     elif a.cmd == "serve":
         import uvicorn
 

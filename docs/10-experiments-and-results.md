@@ -53,6 +53,10 @@ Full output: [results/demo_results.md](results/demo_results.md) (v0.5, 3 seeds).
 
 ![AUROC by arm](figures/arms.svg)
 
+![Predicted vs observed risk by arm](figures/reliability.svg)
+
+The reliability diagram shows calibration arm by arm. The pooled test set is cut into deciles of predicted risk, and each point plots one decile's mean predicted risk against its observed death rate (mean ± SD over seeds). Points on the dashed diagonal are perfectly calibrated. Unlike the two figures above, it comes from a 2-seed run on the 6-hospital `--small` network ([source and numbers](results/reliability_small_2_seeds.md)). Its 257 test patients give about 26 per decile, so read its shape, not its decimals. Federated training without DP or at ε = 8 follows the diagonal. E7 at ε = 1 and DP synthetic data at ε = 3 are overconfident: their top deciles are predicted at 0.5–0.8 where 0.15–0.29 died. Every suite run writes this figure to `figures/reliability.svg`. Like the pooled AUROC, it needs every hospital's test predictions in one place, which only the simulator has ([known gaps](13-known-gaps.md)). On real eICU it stays on your machine with the rest of the run folder, because a decile can hold fewer than 11 deaths and only `shareable_summary.md` may leave.
+
 ## What the numbers say
 
 - **Going alone is bad for small hospitals.** E1 averages 0.646 and the worst hospital is at 0.487, a coin flip.

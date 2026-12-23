@@ -198,3 +198,27 @@ def test_calibration_in_the_large():
     expected = np.log(0.2 / 0.8) - np.log(0.1 / 0.9)
     assert abs(calibration_in_the_large(y, p) - expected) < 1e-6
     assert abs(calibration_in_the_large(y, np.full(100, 0.2))) < 1e-6
+
+
+def test_reliability_bins_match_ece_and_show_miscalibration():
+    from harmonifl.metrics import ece, reliability_bins
+    rng = np.random.default_rng(0)
+    p = rng.uniform(0.02, 0.6, 20000)
+    y = (rng.random(20000) < p).astype(float)
+    bins = reliability_bins(y, p)
+    assert len(bins) == 10 and sum(n for _, _, n in bins) == len(y)
+    assert [q for q, _, _ in bins] == sorted(q for q, _, _ in bins)  # lowest risk first
+    assert sum(abs(o - q) * n for q, o, n in bins) / len(y) == pytest.approx(ece(y, p))  # the same bins as ECE
+    assert all(abs(o - q) < 0.04 for q, o, _ in bins)  # a calibrated model sits on the diagonal
+    over = 1 / (1 + np.exp(-2 * np.log(p / (1 - p))))  # overconfident: same ranking, risks pushed to the extremes
+    low, *_, high = reliability_bins(y, over)
+    assert low[1] > low[0] + 0.03 and high[1] < high[0] - 0.03
+
+
+def test_reliability_is_pooled_and_not_in_hospital_summaries(nodes):
+    """Per-bin counts stay in the simulator's pooled evaluation; the per-hospital summary, which a node
+    also returns over HTTP, carries none."""
+    res = fl.run(nodes, fl.FLConfig(mode="flat", rounds=2, min_k=1))
+    ev = fl.evaluate(nodes, res)
+    assert sum(n for _, _, n in ev["reliability"]) == sum(node.n("test") for node in nodes)
+    assert all("reliability" not in m for m in ev["per_node"].values())

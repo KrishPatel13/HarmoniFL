@@ -55,6 +55,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | Calibration slope about 0.75 on synthetic data | About 3 deaths per feature; full Platt recalibration overfit (test slope 0.90 → 0.74), so intercept-only is the default |
 | Only 3 seeds in the demo | Use 5+ for the report |
 | Simple first-24-hour summary features | No trends |
+| The reliability diagram needs every hospital's test predictions in one place | Only the simulator draws it ([docs/10](10-experiments-and-results.md)); the networked coordinator gets per-hospital summaries and draws none. A federated version would secure-aggregate per-bin sums over fixed risk bins, since deciles of predicted risk need the pooled predictions |
 | E12's synthesizers treat measurements as independent given the outcome | The class-conditional one also ignores correlations within a measurement. The tree one keeps those and is better calibrated without noise and at ε = 3 and 8, but on the small network over 5 seeds it ranks slightly worse at ε = 3 and 8 and has the worst single runs ([docs/19](19-synthetic-vs-federated.md#tree-vs-class-conditional-synthesizer-small-synthetic-network-5-seeds)). Calibration is poor with either. The tree is fixed by hand, and MST's private tree choice and Private-PGM step are not implemented (#18) |
 
 ## Decision support ([doc](11-cds-hooks.md))

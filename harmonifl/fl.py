@@ -30,7 +30,7 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from . import dp as dpmod
 from .cohort import FEATURES
-from .metrics import summarize
+from .metrics import reliability_bins, summarize
 from .network import NodeInfo
 from . import secagg
 from .secagg import ThinGroupError, secure_sum
@@ -345,14 +345,16 @@ def evaluate(nodes: list[Node], res: RunResult, split: str = "test") -> dict:
         per_node[n.id] = {**summarize(n.y[split], p), "region": n.info.region}
         ys.append(n.y[split])
         ps.append(p)
-    pooled = summarize(np.concatenate(ys), np.concatenate(ps))
+    y_all, p_all = np.concatenate(ys), np.concatenate(ps)
+    pooled = summarize(y_all, p_all)
     eligible = [m["auroc"] for m in per_node.values() if "auroc" in m and m["n"] * m["prevalence"] >= 5]
     by_region = defaultdict(lambda: ([], []))
     for n, y, p in zip(nodes, ys, ps):
         by_region[n.info.region][0].append(y)
         by_region[n.info.region][1].append(p)
     regions = {r: summarize(np.concatenate(v[0]), np.concatenate(v[1])).get("auroc") for r, v in by_region.items()}
-    return {"pooled": pooled, "worst_hospital_auroc": float(min(eligible)) if eligible else None,
+    return {"pooled": pooled, "reliability": reliability_bins(y_all, p_all),
+            "worst_hospital_auroc": float(min(eligible)) if eligible else None,
             "per_region_auroc": regions, "per_node": per_node}
 
 

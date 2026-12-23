@@ -37,6 +37,15 @@ def ece(y: np.ndarray, p: np.ndarray, bins: int = 10) -> float:
                      for b in range(bins) if (idx == b).any()))
 
 
+def reliability_bins(y: np.ndarray, p: np.ndarray, bins: int = 10) -> list[list[float]]:
+    """Points of a reliability diagram, in the same equal-count bins of predicted risk as `ece`:
+    [mean predicted risk, observed rate, patients] per bin, lowest risk first."""
+    edges = np.quantile(p, np.linspace(0, 1, bins + 1))
+    idx = np.clip(np.searchsorted(edges, p, side="right") - 1, 0, bins - 1)
+    return [[float(p[idx == b].mean()), float(y[idx == b].mean()), int((idx == b).sum())]
+            for b in range(bins) if (idx == b).any()]
+
+
 def summarize(y: np.ndarray, p: np.ndarray) -> dict:
     out = {"n": int(len(y)), "prevalence": float(y.mean()) if len(y) else float("nan")}
     if len(np.unique(y)) < 2:
