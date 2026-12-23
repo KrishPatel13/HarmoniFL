@@ -58,19 +58,21 @@ suite() {
   harmonifl suite "$@"
 }
 
-echo "== 0/4 preflight: the columns harmonize-eicu reads, free disk space, memory"
+echo "== 0/5 preflight: the columns harmonize-eicu reads, free disk space, memory"
 step 0-preflight harmonifl preflight-eicu --eicu-dir "$EICU_DIR" --out "$OUT" \
   ${MIN_FREE_GIB:+--min-free-gib "$MIN_FREE_GIB"} ${MIN_MEMORY_GIB:+--min-memory-gib "$MIN_MEMORY_GIB"}
 ran=""  # steps 0 and 1 are checks: they write nothing a later step reads
-echo "== 1/4 patients with stays at >1 hospital (decides whether the cross-site composition experiment is possible)"
+echo "== 1/5 patients with stays at >1 hospital (decides whether the cross-site composition experiment is possible)"
 step 1-crosssite harmonifl crosssite-check --eicu-dir "$EICU_DIR"
 ran=""
-echo "== 2/4 eICU -> per-hospital OMOP (staging takes a while: vitalPeriodic is large)"
+echo "== 2/5 eICU -> per-hospital OMOP (staging takes a while: vitalPeriodic is large)"
 step 2-harmonize harmonifl harmonize-eicu --eicu-dir "$EICU_DIR" --out "$OUT" --min-stays 500
-echo "== 3/4 experiments E1-E7, E9-E12 + audits, 5 seeds"
-step 3-suite suite --out "$OUT" --seeds 5 --no-faults
-echo "== 4/4 shareable summary"
-step 4-share harmonifl share --run "$OUT"
+echo "== 3/5 E13, the core study: what patient-level DP costs each hospital, and what it can repair on site; 5 seeds"
+step 3-calibration harmonifl calibration --out "$OUT" --seeds 5
+echo "== 4/5 experiments E1-E7, E9-E12 + audits, 5 seeds"
+step 4-suite suite --out "$OUT" --seeds 5 --no-faults
+echo "== 5/5 shareable summary"
+step 5-share harmonifl share --run "$OUT"
 echo
 echo "Done. Shareable (aggregates only): $OUT/shareable_summary.md"
 echo "Everything else under $OUT is derived credentialed data: keep it private."

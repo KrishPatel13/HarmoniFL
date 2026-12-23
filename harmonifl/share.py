@@ -1,6 +1,7 @@
 """What may leave a machine that holds credentialed eICU: aggregates only, small cells suppressed.
 
-`shareable_summary` reads a finished run and keeps network-, region- and arm-level results.
+`shareable_summary` reads a finished run and keeps network-, region- and arm-level results, and
+E13's `calibration_study.md` if the run has one (each hospital average in it rests on at least 4).
 It drops per-hospital counts, prevalences, per-node DP counts and DQ values. Those stay in the
 private run folder. Cells below 11 are suppressed, following the common CMS-style rule; your
 DUA and institution have the final say.
@@ -61,6 +62,8 @@ def shareable_summary(run_dir: str | pathlib.Path) -> str:
                   f"- LiRA AUC: {a['lira_no_dp']['auc']:.3f} without DP, {a['lira_dp_eps3']['auc']:.3f} with eps=3."]
     if (run_dir / "privacy_statement.md").exists():
         lines += ["", (run_dir / "privacy_statement.md").read_text()]
+    if (run_dir / "calibration_study.md").exists():  # E13; calibration_hospitals_PRIVATE.json stays out
+        lines += ["", (run_dir / "calibration_study.md").read_text()]
     text = "\n".join(lines) + "\n"
     (run_dir / "shareable_summary.md").write_text(text)
     return text

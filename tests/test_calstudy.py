@@ -1,7 +1,10 @@
+import json
+from collections import defaultdict
+
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from harmonifl import calstudy, synth
+from harmonifl import calstudy, share, synth
 from harmonifl.metrics import calibration_in_the_large
 
 
@@ -30,21 +33,65 @@ def test_analyse_pairs_hospitals_and_separates_repairable_from_not():
     arms = {calstudy.LOCAL: 0.0, calstudy.NO_DP: 0.0, "federated, eps=1": 0.1}
     rows = [{"arm": a, "mode": m, "seed": 0, "hospital": h, "auroc": 0.8 - cost,
              "log_loss": base + (cost if m in ("raw", "shared") else 0), "abs_citl": 0.1}
-            for a, cost in arms.items() for m in calstudy.MODES for h, base in (("h1", 0.2), ("h2", 0.9))]
+            for a, cost in arms.items() for m in calstudy.MODES
+            for h, base in (("h1", 0.2), ("h2", 0.9), ("h3", 0.4), ("h4", 0.6))]  # MIN_HOSPITALS
     pooled = [{"arm": a, "mode": m, "slope": 1.0, "citl": 0.0} for a in arms for m in calstudy.MODES]
     cost = calstudy.analyse(rows, pooled, ["h1"])["costs"][0]
     assert np.allclose(cost["log_loss_cost raw"], 0.1) and np.allclose(cost["log_loss_cost site"], 0)
     assert np.allclose(cost["auroc_cost"], -0.1)
 
 
+def _assert_no_figure_is_one_hospitals_value(out, rows):
+    """No number E13 reports equals a single hospital's value: its seed average for an arm and recalibration,
+    or the difference between two arms' (what the paired costs average)."""
+    own = defaultdict(list)
+    for r in rows:
+        for k in ("log_loss", "auroc", "abs_citl"):
+            if r[k] is not None:
+                own[r["arm"], r["mode"], k, r["hospital"]].append(r[k])
+    own = {key: np.mean(v) for key, v in own.items()}
+    arms = {r["arm"] for r in rows}
+    values = [*own.values(), *(v - own[b, m, k, h] for (a, m, k, h), v in own.items() for b in arms
+                               if b != a and (b, m, k, h) in own)]
+    figures = [v for r in out["table"] for v in r.values() if isinstance(v, float)]
+    figures += [x for c in out["costs"] for v in c.values() if isinstance(v, list) for x in v]
+    assert figures and not np.isclose(np.array(figures)[:, None], np.array(values)[None, :], rtol=0, atol=1e-9).any()
+
+
+def test_no_reported_figure_is_one_hospitals_own_value():
+    rng = np.random.default_rng(0)
+    arms = (calstudy.LOCAL, calstudy.NO_DP, "federated, eps=1")
+    pooled = [{"arm": a, "mode": m, "slope": 1.0, "citl": 0.0} for a in arms for m in calstudy.MODES]
+    for n in range(1, 9):  # before the minimum, 2 or 3 hospitals put an interval's end on one hospital's value
+        hospitals, small = [f"h{i:03d}" for i in range(n)], [f"h{i:03d}" for i in range(max(1, n // 2))]
+        rows = [{"arm": a, "mode": m, "seed": s, "hospital": h, "log_loss": rng.random(), "auroc": rng.random(),
+                 "abs_citl": rng.random()} for a in arms for m in calstudy.MODES for s in (0, 1) for h in hospitals]
+        out = calstudy.analyse(rows, pooled, small)
+        _assert_no_figure_is_one_hospitals_value(out, rows)
+        enough, enough_small = n >= calstudy.MIN_HOSPITALS, len(small) >= calstudy.MIN_HOSPITALS
+        assert all((r["log_loss"] is not None) == enough and (r["auroc_small"] is not None) == enough_small
+                   for r in out["table"])
+        assert all((c["log_loss_cost raw"] is not None) == (enough if c["group"] == "all" else enough_small)
+                   for c in out["costs"])
+        assert ("| n/a |" in calstudy.report(out)) == (not enough_small)
+
+
 def test_study_runs_and_its_shareable_output_names_no_hospital(tmp_path):
     cfg = synth.SynthConfig(regions={"Midwest": 3, "South": 3}, n_unknown_region=0, stays_per_hospital=(150, 250))
     out = calstudy.run(tmp_path, cfg, seeds=(0,), epsilons=(3.0,))
-    by = {(r["arm"], r["mode"]): r for r in out["table"]}
-    for arm in (calstudy.NO_DP, "federated, eps=3"):  # within-hospital AUROC is the same however it is recalibrated
-        assert len({round(by[arm, m]["auroc"], 6) for m in calstudy.MODES}) == 1
+    rows = json.loads((tmp_path / "calibration_hospitals_PRIVATE.json").read_text())
+    auroc = defaultdict(set)  # within-hospital AUROC is the same however it is recalibrated
+    for r in rows:
+        auroc[r["arm"], r["seed"], r["hospital"]].add(None if r["auroc"] is None else round(r["auroc"], 6))
+    assert all(len(v) == 1 for v in auroc.values()) and any(v != {None} for v in auroc.values())
     assert '"h0' not in (tmp_path / "calibration_study.json").read_text()
     assert "| h0" not in (tmp_path / "calibration_study.md").read_text()
+    # The real-data run shares it through `harmonifl share`: no hospital id, no hospital's own value.
+    (tmp_path / "results.json").write_text(json.dumps({"network": [], "dq": {}, "rows": [],
+                                                      "feasibility": {"network_total_lower_bound": 3598}}))
+    text = share.shareable_summary(tmp_path)
+    assert calstudy.report(out) in text and not any(h in text for h in {r["hospital"] for r in rows})
+    _assert_no_figure_is_one_hospitals_value(out, rows)
 
 
 def test_calibration_in_the_large_converges_from_a_badly_calibrated_model():

@@ -102,7 +102,8 @@ def test_run_local_eicu_picks_up_where_it_stopped(tmp_path):
     run = _runner(tmp_path)
     private = tmp_path / "private"
     done, calls = run(fail="suite")
-    assert done.returncode == 1 and calls == ["preflight-eicu", "crosssite-check", "harmonize-eicu", "suite"]
+    assert done.returncode == 1 and calls == ["preflight-eicu", "crosssite-check", "harmonize-eicu", "calibration",
+                                              "suite"]
     (private / "ledger.jsonl").write_text("{}\n")  # what an unfinished suite leaves behind
     done, calls = run()
     assert done.returncode == 0 and calls == ["suite", "share"]
@@ -112,4 +113,4 @@ def test_run_local_eicu_picks_up_where_it_stopped(tmp_path):
     # Another threshold reruns the preflight only; redoing step 2 redoes everything after it.
     assert run(MIN_MEMORY_GIB="8")[1] == ["preflight-eicu"]
     (private / "logs" / "2-harmonize.done").unlink()
-    assert run(MIN_MEMORY_GIB="8")[1] == ["harmonize-eicu", "suite", "share"]
+    assert run(MIN_MEMORY_GIB="8")[1] == ["harmonize-eicu", "calibration", "suite", "share"]

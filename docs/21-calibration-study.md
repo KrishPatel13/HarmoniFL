@@ -68,4 +68,4 @@ Full tables: [results/calibration_study_synthetic.md](results/calibration_study_
 harmonifl calibration --out DIR --seeds 5
 ```
 
-It reuses `DIR/network` if it exists, for example the one `run_local_eicu.sh` builds on your own machine. `calibration_study.md` holds averages over hospitals only. `calibration_hospitals_PRIVATE.json` has per-hospital values: on real data, never share it.
+It reuses `DIR/network` if it exists, for example the one `run_local_eicu.sh` builds on your own machine. On real eICU that script runs it as step 3, right after harmonisation and before the long suite, and `harmonifl share` adds `calibration_study.md` to the shareable summary ([docs/12](12-real-eicu-runbook.md#run)). `calibration_study.md` holds averages over hospitals and pooled calibration only, and each hospital average rests on at least 4 hospitals: one resting on fewer (the smallest quarter of a network under 14 hospitals, or AUROC when few hospitals have 5 test deaths and 5 survivors) is n/a, because with 3 or fewer the end of a 95% bootstrap interval can be one hospital's own value. `calibration_hospitals_PRIVATE.json` has per-hospital values: on real data, never share it.

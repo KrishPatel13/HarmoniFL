@@ -36,6 +36,9 @@ LR_GRID = (0.1, *ex.DP_LR_GRID)  # clipped arms
 MODES = ("raw", "shared", "site", "site+slope")
 SLOPE_SD = 0.5        # prior on a hospital's slope: N(1, 0.5^2); on its intercept: N(0, 1)
 MIN_EVENTS = 5        # deaths and survivors a test split needs before its AUROC counts
+# A figure resting on fewer hospitals is not reported. Below 4, resampling k hospitals gives one hospital
+# k times with probability k^-k >= 2.5%, so an end of a 95% interval would be that hospital's own value.
+MIN_HOSPITALS = 4
 
 
 def fit_site(z: np.ndarray, y: np.ndarray, slope: bool) -> tuple[float, float]:
@@ -91,8 +94,16 @@ def hospital_rows(scored: dict, arm: str, seed: int) -> list[dict]:
     return rows
 
 
-def _boot(diff: np.ndarray, draws: int = 2000) -> list[float]:
+def _mean(values) -> float | None:
+    """A hospital average, or None if it would rest on fewer than MIN_HOSPITALS hospitals."""
+    values = list(values)
+    return float(np.mean(values)) if len(values) >= MIN_HOSPITALS else None
+
+
+def _boot(diff: np.ndarray, draws: int = 2000) -> list[float] | None:
     """Mean and 95% interval, resampling hospitals (the unit a new network would vary in)."""
+    if len(diff) < MIN_HOSPITALS:
+        return None
     rng = np.random.default_rng(0)
     means = diff[rng.integers(0, len(diff), (draws, len(diff)))].mean(1)
     return [float(diff.mean()), *(float(q) for q in np.quantile(means, [0.025, 0.975]))]
@@ -112,11 +123,11 @@ def analyse(rows: list[dict], pooled: list[dict], small: list[str]) -> dict:
     for arm, mode in cell:
         auc, ll, citl = (per_hospital(arm, mode, k) for k in ("auroc", "log_loss", "abs_citl"))
         mine = [p for p in pooled if (p["arm"], p["mode"]) == (arm, mode)]
-        table.append({"arm": arm, "mode": mode, "auroc": float(np.mean(list(auc.values()))),
-                      "auroc_small": float(np.mean([v for h, v in auc.items() if h in small] or [np.nan])),
-                      "log_loss": float(np.mean(list(ll.values()))),
-                      "log_loss_small": float(np.mean([ll[h] for h in small])),
-                      "abs_citl": float(np.mean(list(citl.values()))), "citl": float(np.mean([p["citl"] for p in mine])),
+        table.append({"arm": arm, "mode": mode, "auroc": _mean(auc.values()),
+                      "auroc_small": _mean(v for h, v in auc.items() if h in small),
+                      "log_loss": _mean(ll.values()),
+                      "log_loss_small": _mean(ll[h] for h in small),
+                      "abs_citl": _mean(citl.values()), "citl": float(np.mean([p["citl"] for p in mine])),
                       "slope": float(np.mean([p["slope"] for p in mine]))})
     costs = []
     arms = list(dict.fromkeys(r["arm"] for r in rows))
@@ -178,13 +189,16 @@ def run(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None = None,
 
 def report(out: dict) -> str:
     ci = lambda t: "n/a" if t is None else f"{t[0]:+.3f} ({t[1]:+.3f} to {t[2]:+.3f})"  # noqa: E731
+    f = lambda v, spec: "n/a" if v is None else format(v, spec)  # noqa: E731
     lines = ["# E13: the cost of patient-level DP, and what a hospital can repair", "",
              f"{out['hospitals']} hospitals, {out['seeds']} seeds. Hospital averages; \"small\" is the "
-             f"{out['small_hospitals']} hospitals with the fewest training patients.", "",
+             f"{out['small_hospitals']} hospitals with the fewest training patients. A hospital average resting "
+             f"on fewer than {MIN_HOSPITALS} hospitals is n/a.", "",
              "| Model | Recalibration | AUROC | AUROC, small | Log loss | Log loss, small | abs. cal. in the large | "
              "Pooled cal. in the large | Pooled slope |", "|---|---|---|---|---|---|---|---|---|"]
-    lines += [f"| {r['arm']} | {r['mode']} | {r['auroc']:.3f} | {r['auroc_small']:.3f} | {r['log_loss']:.3f} | "
-              f"{r['log_loss_small']:.3f} | {r['abs_citl']:.2f} | {r['citl']:+.2f} | {r['slope']:.2f} |" for r in out["table"]]
+    lines += [f"| {r['arm']} | {r['mode']} | {f(r['auroc'], '.3f')} | {f(r['auroc_small'], '.3f')} | "
+              f"{f(r['log_loss'], '.3f')} | {f(r['log_loss_small'], '.3f')} | {f(r['abs_citl'], '.2f')} | "
+              f"{r['citl']:+.2f} | {r['slope']:.2f} |" for r in out["table"]]
     lines += ["", "## Paired cost of DP per hospital (DP minus no DP, same recalibration; 95% interval over hospitals)",
               "", "Log loss: positive is worse. AUROC: negative is worse; no on-site recalibration can change it. "
               "\"vs local\" is log loss against the hospital's own model, both with site+slope: negative means "

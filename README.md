@@ -57,7 +57,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 104 tests, ~3 min on a laptop
+pytest -q                                   # 115 tests, ~3 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
@@ -71,10 +71,11 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 |---|---|
 | `harmonifl demo --out DIR [--seeds N]` | Quick end-to-end run on a small synthetic network |
 | `harmonifl suite --out DIR [--seeds N] [--no-audits] [--no-faults] [--no-gate] [--no-synthetic]` | All experiments E1–E12 plus audits |
+| `harmonifl calibration --out DIR [--seeds N]` | E13, the core study: what patient-level DP costs each hospital, and what on-site recalibration repairs ([docs/21](docs/21-calibration-study.md)) |
 | `harmonifl harmonize-eicu --eicu-dir DIR --out DIR [--min-stays N]` | Real eICU or the open demo → one OMOP database per hospital (**your machine only**) |
 | `harmonifl preflight-eicu --eicu-dir DIR --out DIR` | Before `harmonize-eicu`: every column it reads, free disk space, memory (no data values shown) |
 | `harmonifl crosssite-check --eicu-dir DIR` | One number: patients with stays at more than one hospital |
-| `harmonifl share --run DIR` | Writes `shareable_summary.md`: aggregates only, small cells suppressed |
+| `harmonifl share --run DIR` | Writes `shareable_summary.md`: aggregates only, small cells suppressed, E13's hospital averages if it ran |
 | `harmonifl figures --run DIR` | Redraws the SVG figures from `results.json` |
 | `harmonifl serve --model FILE [--port N]` | Runs the CDS Hooks service for a released model |
 | `harmonifl build-synthetic --out DIR [--small]` | Builds a synthetic network (one OMOP database per hospital) |
@@ -145,7 +146,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                104 tests (pytest)
+tests/                115 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)
