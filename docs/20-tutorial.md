@@ -19,7 +19,7 @@ harmonifl --help
 ## 2. Run the tests
 
 ```bash
-pytest -q                               # 81 tests, about 2 minutes
+pytest -q                               # 86 tests, about 3 minutes
 pytest -q tests/test_policy_query.py    # one file
 ```
 
@@ -28,7 +28,7 @@ pytest -q tests/test_policy_query.py    # one file
 | `test_harmonize.py` | eICU and FHIR to OMOP, units, vocabulary |
 | `test_dq_cohort.py` | the quality gate, the cohort and its labels |
 | `test_privacy.py` | secure aggregation, DP-SGD, the ledger, the attacks |
-| `test_network.py` | hospital nodes over HTTP give the simulator's model without DP and draw their own noise under DP; mutual TLS |
+| `test_network.py` | hospital nodes over HTTP give the simulator's model without DP and draw their own noise under DP; a study carries on without a node that dies; mutual TLS |
 | `test_policy_query.py` | policy files, refusals, count queries |
 | `test_dpsynth.py`, `test_cds.py` | E12's synthetic data; the CDS Hooks card |
 | `test_figures.py`, `test_share.py`, `test_guard.py`, `test_docs.py` | figures, the shareable summary, the data guard, this tutorial's commands |

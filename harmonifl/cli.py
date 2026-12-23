@@ -182,7 +182,7 @@ def main(argv: list[str] | None = None) -> None:
         (out / "report.md").write_text(coordinator.report(run))
         (out / "run.json").write_text(json.dumps({"history": run.history, "groups": run.groups,
                                                   "epsilons": run.epsilons, "evaluation": run.evaluation,
-                                                  "bytes_per_node": run.bytes_per_node,
+                                                  "bytes_per_node": run.bytes_per_node, "dropped": run.dropped,
                                                   "seconds": run.seconds}, indent=1, default=str))
         print(coordinator.report(run))
     elif a.cmd == "crosssite-check":

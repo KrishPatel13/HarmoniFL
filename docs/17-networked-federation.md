@@ -61,6 +61,8 @@ The double-masking protocol of [docs/09](09-privacy.md#dropped-hospitals-double-
 
 A node that stops answering at any step drops out of that round. If at least t nodes send vectors and reveal, the result is the exact sum over the nodes that sent vectors; otherwise the round fails. `test_secure_sum_over_http_survives_a_node_killed_mid_round` runs five nodes as real HTTP servers and shuts one down after the share round: the sum equals the other four's exactly.
 
+The study as a whole carries on too. Once a call can't reach a node, the coordinator leaves that node out of everything that follows: its quality-gate verdict, normalisation, the remaining rounds, its epsilon and its evaluation. It doesn't take the node back even if it returns. The study finishes with the others as long as every secure sum keeps its threshold and every hospital's `min_secagg_k`; otherwise it stops, just as a single round does. The report and the coordinator's `model_release` ledger entry name the nodes that dropped. A dropped node isn't evaluated and its epsilon isn't collected, but its own ledger lists every masked update it released. Under DP its noise was set for every planned round, so its ε is at most its target. `test_networked_study_carries_on_without_a_node_that_stops_answering` runs five real HTTP nodes and shuts one down at its gate verdict, at normalisation, in the second training round, at its epsilon or at its evaluation. Each time the study finishes with the other four. Where the model has an exact answer, it is the simulator's on the hospitals that trained: the other four when the node died at the gate, all five when it died at release.
+
 The share-encryption keys are separate from the mask keys because the coordinator rebuilds a dropped node's mask key. If that key also opened the shares the node had sent, the coordinator could rebuild its seed too and unmask a late vector.
 
 Nodes refuse:
@@ -100,6 +102,6 @@ Every node writes its own ledger (default: next to its database, `*.ledger.jsonl
 ## Limits
 
 - Mutual TLS uses one local CA that makes every key (a real hospital would make its own key and send a signing request), has no revocation (replacing a certificate means a new `pki init` for everyone), and doesn't check a node's certificate against the hospital id it reports in `/info` (issue #9). `docker-compose.yml` still uses bearer tokens over plain HTTP.
-- Each secure-aggregation round survives nodes that stop answering, but the rest of a study doesn't yet: the coordinator still expects every node for the quality-gate verdicts, normalisation, evaluation and epsilon, so a study with a dead node stops at the next of those calls (issue #10).
+- Every node must answer at start-up, when the coordinator asks each for its id and region. A node that stops answering later is left out for good ([above](#secure-aggregation-over-http)); it can't rejoin the same study.
 - The coordinator is trusted to send the right group membership; nodes defend only against groups that are too small.
 - Evaluation summaries are per hospital (pooled AUROC would need individual predictions to leave).

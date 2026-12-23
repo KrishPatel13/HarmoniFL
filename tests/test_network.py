@@ -88,6 +88,53 @@ def test_secure_sum_over_http_survives_a_node_killed_mid_round(network, tmp_path
     assert [e["dropped"] for e in released if e["what"] == "secure-aggregation shares"] == [[victim]] * len(survivors)
 
 
+class _KilledAt(coordinator.NodeClient):
+    """Its node's server is shut down just before the coordinator's `nth` call that `hits`."""
+
+    def __init__(self, http, kill, hits, nth):
+        super().__init__(http)
+        self.kill, self.hits, self.left = kill, hits, nth
+
+    def _call(self, method, path, body=None):
+        if self.hits(path, body):
+            self.left -= 1
+            if self.left == 0:
+                self.kill()
+        return super()._call(method, path, body)
+
+
+@pytest.mark.parametrize("hits, nth, trained_on", [
+    (lambda p, b: p == "/dq", 1, "others"),
+    (lambda p, b: p == "/normalize", 1, None),
+    (lambda p, b: p.endswith("/contribute") and b["op"] == "train", 2, None),
+    (lambda p, b: p == "/train/epsilon", 1, "all"),
+    (lambda p, b: p == "/evaluate", 1, "all")],
+    ids=["gate verdict", "normalisation", "training round 2", "epsilon", "evaluation"])
+def test_networked_study_carries_on_without_a_node_that_stops_answering(network, frames, tmp_path, serve,
+                                                                         hits, nth, trained_on):
+    """A node shut down at any step after start-up is left out of the rest of the study, which finishes with
+    the other four. Where the model has an exact answer, it is the simulator's on the hospitals that trained."""
+    cfg = fl.FLConfig(mode="flat", rounds=2, secagg="all", lr=0.3)
+    nodes = [HospitalNode(i, None, tmp_path / f"h{i.hospital_id}.ledger.jsonl") for i in network]
+    victim, clients = nodes[2].id, {}
+    for n in nodes:
+        url, kill = serve(create_app(n))
+        http = httpx.Client(base_url=url)
+        clients[n.id] = _KilledAt(http, kill, hits, nth) if n.id == victim else coordinator.NodeClient(http)
+    ledger = Ledger(tmp_path / "coord.jsonl")
+    net = coordinator.run(clients, cfg, ledger, log=lambda *_: None)
+    assert net.dropped == [victim] and len(net.history) == cfg.rounds
+    assert sorted(net.evaluation) == sorted(set(clients) - {victim})
+    assert victim not in net.gate or net.gate[victim]["passed"]  # never reported as failing the gate
+    assert f"left out of the rest of the study: {victim}" in coordinator.report(net)
+    assert [e["dropped"] for e in ledger.entries() if e["kind"] == "model_release"] == [[victim]]
+    if trained_on is not None:
+        kept = [i for i in network if trained_on == "all" or f"h{i.hospital_id:03d}" != victim]
+        sim = fl.run([fl.Node(i, frames[i.hospital_id]) for i in kept], cfg)
+        assert net.best_round == sim.best_round
+        np.testing.assert_allclose(net.weights, sim.weights, atol=1e-6)
+
+
 @pytest.mark.parametrize("dp", [None, DPConfig(3.0)])
 def test_networked_federation_equals_in_process_simulator(network, frames, tmp_path, dp):
     """Without DP the nodes give the simulator's model; under DP their noise is their own, so only epsilon matches."""

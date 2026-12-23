@@ -39,7 +39,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 
 | Gap | Impact |
 |---|---|
-| Secure aggregation assumes an honest-but-curious aggregator, and only single rounds survive a dead node | Up to n − t dropouts are recovered in the simulator and over HTTP ([doc](09-privacy.md#dropped-hospitals-double-masking)); a networked study still stops at its next plain call to a dead node (gate verdicts, normalisation, evaluation, epsilon; #10); a malicious aggregator is out of scope |
+| Secure aggregation assumes an honest-but-curious aggregator | Up to n − t dropouts are recovered in the simulator and over HTTP ([doc](09-privacy.md#dropped-hospitals-double-masking)); a malicious aggregator is out of scope |
+| ~~A networked study stops at its next plain call to a dead node~~ | Fixed: the coordinator leaves a node that stops answering out of the rest of the study (gate verdict, normalisation, rounds, epsilon, evaluation) and names it in the report and the ledger ([docs/17](17-networked-federation.md#secure-aggregation-over-http), #10) |
 | A single-hospital group isn't protected by secure aggregation | Flagged as thin; merge or keep (E9) |
 | Normalisation statistics are secure-aggregated but not DP | Stated in the ledger |
 | Laplace counts use numpy's sampler | Not hardened against floating-point attacks |

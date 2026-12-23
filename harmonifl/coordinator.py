@@ -10,6 +10,10 @@ Mirrors `fl.run` step for step, but every hospital is a separate service (`node_
    then the national FedAvg of regional totals; federated validation loss (also secure);
 6. release: best-validation-round model, each node's epsilon, the ledger, bytes moved.
 
+A node that stops answering after start-up is left out of the rest of the study, which carries on
+with the others as long as every secure sum keeps its threshold and every hospital's minimum
+group; the report and the ledger name it.
+
 Without DP, with the same network, seed and configuration it produces the same model as the
 in-process simulator (tested), so everything measured in the simulator carries over. Under DP each
 node draws its noise from fresh randomness the coordinator can't know, so the model varies from run
@@ -41,16 +45,25 @@ class NodeRefused(RuntimeError):
 
 
 class NodeClient:
-    """Talks to one hospital node. `http` is an httpx.Client (or FastAPI's TestClient in tests)."""
+    """Talks to one hospital node. `http` is an httpx.Client (or FastAPI's TestClient in tests).
+
+    `down` is True when the last call couldn't reach the node; `run` never calls such a node again.
+    """
 
     def __init__(self, http: httpx.Client, token: str | None = None):
         self.http, self.token = http, token
         self.bytes = 0
         self.meta: dict = {}
+        self.down = False
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
-        r = self.http.request(method, f"/{API}{path}", json=body, headers=headers, timeout=600)
+        try:
+            r = self.http.request(method, f"/{API}{path}", json=body, headers=headers, timeout=600)
+        except httpx.TransportError:
+            self.down = True
+            raise
+        self.down = False
         self.bytes += len(r.request.content or b"") + len(r.content or b"")
         if r.status_code == 403:
             raise NodeRefused(json.dumps(r.json().get("detail")))
@@ -77,6 +90,7 @@ class NetworkRun:
     evaluation: dict = field(default_factory=dict)
     bytes_per_node: dict = field(default_factory=dict)
     refusals: list = field(default_factory=list)
+    dropped: list = field(default_factory=list)  # nodes that stopped answering and were left out
     seconds: float = 0.0
 
     def as_run_result(self) -> fl.RunResult:
@@ -162,30 +176,31 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
         for i in ids:
             ledger.append("policy", hospital=str(infos[i].hospital_id), policy_hash=clients[i].meta["policy_hash"])
 
+    def live(members) -> dict[str, NodeClient]:  # a node that stopped answering stays out of the study
+        return {m: clients[m] for m in members if not clients[m].down}
+
     # 1-2. quality gate with a secure-aggregated network reference
     run_ = NetworkRun(cfg, None, 0, None)
     if gate:
-        ref = sum(secure_sum({m: clients[m] for m in members}, "dq_reference", f"dq|{g}")
+        ref = sum(secure_sum(live(members), "dq_reference", f"dq|{g}")
                   for g, members in merge_thin_groups(_by_region(infos, ids), cfg.min_k).items())
-        for i in ids:
-            run_.gate[i] = clients[i].post("/dq", {"reference": np.round(ref).tolist()})
-        ids = [i for i in ids if run_.gate[i]["passed"]]
+        run_.gate = _each(live(ids), lambda i, c: c.post("/dq", {"reference": np.round(ref).tolist()}))
+        ids = [i for i, verdict in run_.gate.items() if verdict["passed"]]
         log(f"quality gate: {len(ids)} of {len(clients)} hospitals pass")
     groups = _groups(infos, ids, cfg)
     if cfg.mode == "hier" and any(len(m) < cfg.min_k for m in groups.values()) and cfg.thin_policy == "keep":
         log("warning: thin groups kept; hospitals whose policy requires a larger group will refuse")
 
     # 4. normalisation
-    total = sum(secure_sum({m: clients[m] for m in members}, "norm_stats", f"norm|{g}")
+    total = sum(secure_sum(live(members), "norm_stats", f"norm|{g}")
                 for g, members in (groups if cfg.mode == "hier" else {"all": ids}).items())
     f = len(fl.FEATURES)
     s, ss, c = total[:f], total[f:2 * f], np.maximum(total[2 * f:], 1)
     mean = s / c
     std = np.sqrt(np.maximum(ss / c - mean ** 2, 1e-12))
     std[std < 1e-6] = 1.0
-    for i in ids:
-        clients[i].post("/normalize", {"mean": mean.tolist(), "std": std.tolist()})
-        clients[i].post("/train/setup", {"cfg": cfg_to_dict(cfg)})
+    _each(live(ids), lambda i, c: (c.post("/normalize", {"mean": mean.tolist(), "std": std.tolist()}),
+                                   c.post("/train/setup", {"cfg": cfg_to_dict(cfg)})))
 
     # 5. rounds
     torch.manual_seed(cfg.seed)
@@ -196,13 +211,13 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
         for g, members in groups.items():
             w_g = w.copy()
             for tau in range(cfg.region_rounds):
-                s = secure_sum({m: clients[m] for m in members}, "train", f"r{r}|t{tau}|{g}",
+                s = secure_sum(live(members), "train", f"r{r}|t{tau}|{g}",
                                {"weights": w_g.tolist(), "round": r, "tau": tau})
                 w_g = w_g + s[:-1] / s[-1]
             regional[g] = np.append(w_g * s[-1], s[-1])
         tot = sum(regional.values())
         w = tot[:-1] / tot[-1]
-        num, den = secure_sum({i: clients[i] for i in ids}, "val_loss", f"val|r{r}",
+        num, den = secure_sum(live(ids), "val_loss", f"val|r{r}",
                               {"weights": w.tolist(), "model": cfg.model})
         val = num / den
         run_.history.append({"round": r + 1, "val_loss": float(val)})
@@ -212,14 +227,18 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
 
     # 6. release
     run_.weights, run_.best_round, run_.norm, run_.groups = best[2], best[1], (mean, std), groups
-    run_.epsilons = {i: e for i in ids if (e := clients[i].get("/train/epsilon")["epsilon"]) is not None}
-    run_.evaluation = {i: clients[i].post("/evaluate", {"weights": run_.weights.tolist(), "model": cfg.model})
-                       for i in ids}
+    run_.epsilons = {i: r["epsilon"] for i, r in _each(live(ids), lambda i, c: c.get("/train/epsilon")).items()
+                     if r["epsilon"] is not None}
+    run_.evaluation = _each(live(ids), lambda i, c: c.post("/evaluate", {"weights": run_.weights.tolist(),
+                                                                         "model": cfg.model}))
+    run_.dropped = sorted(i for i in clients if clients[i].down)
+    if run_.dropped:
+        log(f"left out after they stopped answering: {', '.join(run_.dropped)}")
     run_.bytes_per_node = {i: clients[i].bytes for i in clients}
     run_.seconds = time.time() - t0
     if ledger is not None:
         ledger.append("model_release", artifact_id=f"network {cfg.mode} seed{cfg.seed}", mode=cfg.mode,
-                      aggregation="secure aggregation over HTTP", hospitals=len(ids),
+                      aggregation="secure aggregation over HTTP", hospitals=len(ids), dropped=run_.dropped,
                       epsilon_max=max(run_.epsilons.values()) if run_.epsilons else None,
                       delta=cfg.dp.delta if cfg.dp else None, unit_of_privacy="patient (first ICU stay)",
                       accountant="RDP (Opacus)", sigma_min=None, sigma_max=None,
@@ -239,7 +258,7 @@ def report(run_: NetworkRun) -> str:
     aucs = {i: e.get("auroc") for i, e in run_.evaluation.items() if e.get("auroc") is not None}
     lines = ["# Networked federation run", "",
              f"Mode: {run_.cfg.mode}; rounds: {run_.cfg.rounds} x {run_.cfg.region_rounds} regional; "
-             f"best round: {run_.best_round}; {len(run_.evaluation)} hospitals trained; "
+             f"best round: {run_.best_round}; {len(run_.evaluation)} hospitals evaluated; "
              f"{sum(not g['passed'] for g in run_.gate.values())} excluded by the quality gate.", "",
              f"- Mean per-hospital test AUROC: {np.mean(list(aucs.values())):.3f}; worst: "
              f"{min(aucs.values()):.3f}" if aucs else "- No evaluable hospitals.",
@@ -248,6 +267,9 @@ def report(run_: NetworkRun) -> str:
              f"- Data moved (requests + responses, all nodes): {sum(run_.bytes_per_node.values()) / 1e6:.2f} MB; "
              f"wall clock {run_.seconds:.0f} s.",
              f"- Groups: " + "; ".join(f"{g}: {len(m)} hospitals" for g, m in run_.groups.items())]
+    if run_.dropped:
+        lines.append(f"- Stopped answering and left out of the rest of the study: {', '.join(run_.dropped)} "
+                     "(not evaluated; each one's own ledger lists what it released)")
     return "\n".join(lines) + "\n"
 
 
