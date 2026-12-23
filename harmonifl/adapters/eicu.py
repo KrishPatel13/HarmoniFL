@@ -7,6 +7,8 @@ Design decisions worth explaining in the report:
 - Vital-sign columns carry implicit units (bpm, %, Celsius, mmHg). A site that silently records
   Fahrenheit cannot be caught by unit checks, only by plausibility checks in the DQ gate.
 - Unmapped lab names are kept with concept_id 0 so mapping coverage can be measured.
+- eICU records race and ethnicity in one `ethnicity` field. Each value maps to the OMB category it names; the
+  half it doesn't name (a Hispanic patient's race, everyone else's ethnicity) stays concept 0, unknown.
 """
 from __future__ import annotations
 
@@ -24,6 +26,9 @@ VITAL_APERIODIC = ["noninvasivesystolic", "noninvasivediastolic", "noninvasiveme
 IMPLICIT_VITAL_UNITS = {"heart_rate": "/min", "resp_rate": "/min", "spo2": "%", "temperature": "Cel",
                         "sbp": "mm[Hg]", "dbp": "mm[Hg]", "mbp": "mm[Hg]"}
 GENDER = {"Male": V.STANDARD["gender_male"][0], "Female": V.STANDARD["gender_female"][0]}
+# The OMB category each eICU `ethnicity` value names: a race, or for "Hispanic" an ethnicity (see above).
+EICU_RACE = {"Caucasian": "2106-3", "African American": "2054-5", "Asian": "2028-9", "Native American": "1002-5"}
+EICU_ETHNICITY = {"Hispanic": "2135-2"}
 # eICU's usual unit per lab, assumed only when labmeasurenamesystem is empty. The original (empty)
 # unit_source_value is kept, and plausibility checks in the DQ gate catch a wrong assumption.
 EICU_DEFAULT_LAB_UNITS = {"creatinine": "mg/dL", "BUN": "mg/dL", "sodium": "mmol/L", "potassium": "mmol/L",
@@ -60,6 +65,11 @@ def _age_years(age: pd.Series) -> pd.Series:
     return pd.to_numeric(age.astype(str).str.replace("> 89", "90", regex=False), errors="coerce")
 
 
+def _omb_concepts(source: pd.Series, categories: dict[str, str], omb: dict[str, tuple[int, str]]) -> pd.Series:
+    """eICU ethnicity strings -> OMOP concepts of their OMB categories; 0 for a string with none."""
+    return source.map({s: omb[code][0] for s, code in categories.items()}).fillna(0).astype(int)
+
+
 def normalize_values(keys: pd.Series, values: pd.Series, units: pd.Series) -> tuple[pd.Series, pd.Series]:
     """Vectorised unit normalisation. Unknown units keep the raw value and get no canonical unit."""
     out_val = values.astype(float).copy()
@@ -88,7 +98,8 @@ def to_omop(tables: dict[str, pd.DataFrame], vocab: V.Vocabulary, stcm: pd.DataF
         "person_id": first.person_id,
         "gender_concept_id": first.gender.map(GENDER).fillna(0).astype(int),
         "year_of_birth": (first.hospitaldischargeyear.fillna(2014).astype(int) - age.loc[first.index]).astype(int),
-        "race_concept_id": 0, "ethnicity_concept_id": 0,  # eICU ethnicity strings are not mapped (yet)
+        "race_concept_id": _omb_concepts(first.ethnicity, EICU_RACE, V.OMB_RACE),
+        "ethnicity_concept_id": _omb_concepts(first.ethnicity, EICU_ETHNICITY, V.OMB_ETHNICITY),
         "care_site_id": int(hospital.hospitalid),
         "person_source_value": first.uniquepid, "gender_source_value": first.gender,
         "race_source_value": first.ethnicity,

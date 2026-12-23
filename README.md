@@ -57,7 +57,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 100 tests, ~3 min on a laptop
+pytest -q                                   # 102 tests, ~3 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
@@ -89,10 +89,10 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 | Layer | Module | What it does | Verified by |
 |---|---|---|---|
 | Synthetic network | `synth.py`, `network.py` | eICU-schema tables with eICU region proportions (thin Northeast), SI-unit sites, multi-stay patients and 4 injectable faults | `test_generator_is_deterministic…` |
-| Vocabulary | `vocab.py`, `mappings/source_to_concept_map.csv` | 18 LOINC measurements, UCUM conversions, Usagi-style map; Athena swap via `Vocabulary.load_athena` | `test_athena_swap`, `test_si_units_are_converted` |
+| Vocabulary | `vocab.py`, `mappings/source_to_concept_map.csv` | 18 LOINC measurements, UCUM conversions, Usagi-style map, OMB race and ethnicity categories; Athena swap via `Vocabulary.load_athena` | `test_athena_swap`, `test_si_units_are_converted` |
 | OMOP CDM 5.4 subset | `omop.py` | One DuckDB file per hospital; unmapped codes kept with concept 0 | `test_node_dbs_hold_only_their_hospital` |
-| eICU → OMOP | `adapters/eicu.py` | Anchors eICU minute offsets to timestamps, normalises units, maps labs and vitals | label/ground-truth tests |
-| FHIR R4 ↔ OMOP | `adapters/fhir.py` | Renders some hospitals as FHIR (local codes, entered-in-error duplicates); ingests per the HL7 Vulcan rules | `test_fhir_path_equals_eicu_path`, `test_fhir_resources_validate_as_r4` |
+| eICU → OMOP | `adapters/eicu.py` | Anchors eICU minute offsets to timestamps, normalises units, maps labs and vitals, race and ethnicity | label/ground-truth tests, `test_race_and_ethnicity_reach_omop…` |
+| FHIR R4 ↔ OMOP | `adapters/fhir.py` | Renders some hospitals as FHIR (local codes, entered-in-error duplicates, US Core race and ethnicity); ingests per the HL7 Vulcan rules | `test_fhir_path_equals_eicu_path`, `test_fhir_resources_validate_as_r4`, `test_fhir_race_and_ethnicity_follow…` |
 | Quality gate | `dq.py` | Conformance, completeness and plausibility checks plus a network reference check | `test_faults_fail_the_gate` |
 | Cohort | `cohort.py` | Adults, ICU ≥ 24 h, first stay per patient; first-24 h features; in-hospital death | `test_labels_match_ground_truth` |
 | Feasibility counts | `analytics.py` | Discrete Laplace counts (exact integer sampler, fresh operating-system randomness), cells < 11 suppressed, ledger debit | `test_discrete_laplace_draws_exactly…`, `test_feasibility_noise_is_fresh…` |
@@ -143,7 +143,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                100 tests (pytest)
+tests/                102 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)

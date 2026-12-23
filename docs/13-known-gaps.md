@@ -23,7 +23,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 |---|---|
 | Synthetic data only so far | Numbers show the software works, not clinical performance |
 | eICU stay ordering assumed (discharge year, then hospital stay id) | Unverified on real eICU |
-| Race/ethnicity not mapped | Concept 0 |
+| ~~Race/ethnicity not mapped~~ | Fixed: eICU's one `ethnicity` field maps to OMOP race and ethnicity concepts, and a FHIR hospital sends it as US Core extensions that give the same person rows ([doc](06-harmonisation.md#race-and-ethnicity)) |
+| eICU records race and ethnicity in one field | A Hispanic patient's race, and everyone else's ethnicity, are unknown (concept 0) |
 | Vitals have implicit units in eICU | A Fahrenheit site is caught only by plausibility checks |
 | Missing lab units are assumed from eICU's usual unit | Share is reported by the gate; plausibility catches wrong guesses |
 | Only an OMOP subset, local concept ids until Athena is loaded | No concept hierarchies yet |

@@ -70,11 +70,20 @@ UNIT_CONVERSIONS: dict[str, dict[str, tuple[str, float, float]]] = {
     "mbp": {"mm[Hg]": ("mm[Hg]", 1, 0)},
 }
 
+# The OMB race and ethnicity categories by their CDC Race & Ethnicity codes (what US Core's ombCategory
+# carries), with the OMOP standard concept for each, as in the HL7 FHIR-to-OMOP guide.
+OMB_RACE = {"1002-5": (8657, "American Indian or Alaska Native"), "2028-9": (8515, "Asian"),
+            "2054-5": (8516, "Black or African American"),
+            "2076-8": (8557, "Native Hawaiian or Other Pacific Islander"), "2106-3": (8527, "White")}
+OMB_ETHNICITY = {"2135-2": (38003563, "Hispanic or Latino"), "2186-5": (38003564, "Not Hispanic or Latino")}
+
 # Non-measurement standard concepts. These ids are widely used OMOP standard concepts;
 # `verify_standard_ids` checks their names against your Athena download.
 STANDARD = {
     "gender_male": (8507, "MALE"),
     "gender_female": (8532, "FEMALE"),
+    "race_more_than_one": (1546847, "More than one race"),
+    **{f"omb_{code}": concept for code, concept in (OMB_RACE | OMB_ETHNICITY).items()},
     "visit_inpatient": (9201, "Inpatient Visit"),
     "visit_icu": (32037, "Intensive Care"),
     "type_ehr": (32817, "EHR"),
