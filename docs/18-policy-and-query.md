@@ -56,7 +56,7 @@ Each hospital:
 
 1. charges the query to its count budget (or refuses);
 2. widens the age bands to its own minimum if the request was finer ("widened from 5 to the hospital's minimum of 20 years");
-3. adds Laplace noise to every cell (each patient is in exactly one cell, so the table costs ε in total), drawn from fresh randomness for every answer;
+3. adds discrete Laplace noise to every cell (each patient is in exactly one cell, so the table costs ε in total), drawn from fresh operating-system randomness for every answer by an exact integer sampler ([docs/09](09-privacy.md#federated-analytics-analyticspy));
 4. suppresses cells below its `min_cell`;
 5. says which level it used and why.
 

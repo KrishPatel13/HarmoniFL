@@ -19,7 +19,7 @@ harmonifl --help
 ## 2. Run the tests
 
 ```bash
-pytest -q                               # 86 tests, about 3 minutes
+pytest -q                               # 90 tests, about 3 minutes
 pytest -q tests/test_policy_query.py    # one file
 ```
 
@@ -90,7 +90,7 @@ Run `policy show` on `1.json` again: the hash has changed. Set `"min_cell": 0` i
 harmonifl query --network runs/net/network --group-by age_band,sex --age-band 10 --epsilon 0.1
 ```
 
-Each hospital counts its own patients by sex and by 10-year age band, or its own minimum width if that is wider. It adds Laplace noise to every cell, drops cells that come out below its `min_cell` of 11 and charges ε = 0.1 to its budget. The answer has two parts:
+Each hospital counts its own patients by sex and by 10-year age band, or its own minimum width if that is wider. It adds discrete Laplace noise (a whole number) to every cell, drops cells that come out below its `min_cell` of 11 and charges ε = 0.1 to its budget. The answer has two parts:
 
 - `combined_by_age_band_width`: the cells added over the hospitals that answered at the same width. `10y` holds five hospitals; `20y` holds hospital 1, which widened the bands to its minimum of 20 years. A cell some hospital suppressed is missing that hospital's patients, so the sums are lower bounds.
 - `refusals`: empty this time.

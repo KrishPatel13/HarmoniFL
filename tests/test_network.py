@@ -1,5 +1,6 @@
 import json
 import pathlib
+import random
 import socket
 import ssl
 import subprocess
@@ -208,7 +209,7 @@ def test_node_count_draws_fresh_noise_whatever_seed_is_sent(network, tmp_path):
     first, second = (http.post("/v1/count", json=body).json()["cells"] for _ in range(2))
     con = duckdb.connect(info.db_path, read_only=True)
     q = query.CountQuery(group_by=("age_band", "sex"), epsilon=0.1)
-    seed0 = query.answer(con, q, pol, CountBudget(pol), np.random.default_rng(0))["cells"]  # the old answer to seed 0
+    seed0 = query.answer(con, q, pol, CountBudget(pol), random.Random(0))["cells"]  # what seed 0 would answer
     con.close()
     assert first != second and seed0 not in (first, second)
 

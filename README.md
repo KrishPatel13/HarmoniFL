@@ -57,7 +57,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 86 tests, ~3 min on a laptop
+pytest -q                                   # 90 tests, ~3 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
@@ -94,7 +94,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 | FHIR R4 ↔ OMOP | `adapters/fhir.py` | Renders some hospitals as FHIR (local codes, entered-in-error duplicates); ingests per the HL7 Vulcan rules | `test_fhir_path_equals_eicu_path`, `test_fhir_resources_validate_as_r4` |
 | Quality gate | `dq.py` | Conformance, completeness and plausibility checks plus a network reference check | `test_faults_fail_the_gate` |
 | Cohort | `cohort.py` | Adults, ICU ≥ 24 h, first stay per patient; first-24 h features; in-hospital death | `test_labels_match_ground_truth` |
-| Feasibility counts | `analytics.py` | Laplace counts with fresh noise, cells < 11 suppressed, ledger debit | `test_feasibility_noise_is_fresh…` |
+| Feasibility counts | `analytics.py` | Discrete Laplace counts (exact integer sampler, fresh operating-system randomness), cells < 11 suppressed, ledger debit | `test_discrete_laplace_draws_exactly…`, `test_feasibility_noise_is_fresh…` |
 | Secure aggregation | `secagg.py` | Pairwise masking (X25519, HKDF, ChaCha20, fixed point mod 2⁶⁴), min-k rule; double masking with Shamir shares survives dropped hospitals (in process and over HTTP) | `test_secagg_sum_is_exact…`, `test_secagg_recovers_exact_sum_after_dropouts`, `test_secagg_random_…` |
 | Hierarchical FL | `fl.py` | local / central / flat / hier; HierFAVG; thin regions merged or kept; federated normalisation and recalibration; site intercepts | `test_hierarchy…equals_flat` |
 | Patient-level DP | `dp.py`, `fl.py` | Opacus DP-SGD per hospital, noise calibrated to target ε, RDP accounting; a hospital node seeds its sampling and noise with fresh randomness | `test_dp_hits_target_epsilon`, `test_node_draws_dp_sampling_and_noise…` |
@@ -142,7 +142,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                86 tests (pytest)
+tests/                90 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)

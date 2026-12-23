@@ -3,7 +3,7 @@
 A researcher asks for a count of the cohort broken down by some attributes (age band, sex,
 outcome). Each hospital answers on its own data at the most detailed level *its* policy allows:
 the age-band width is the wider of the requested width and the hospital's `min_age_band_years`.
-Every cell gets Laplace noise (each patient is in exactly one cell, so the whole table costs
+Every cell gets discrete Laplace noise (each patient is in exactly one cell, so the whole table costs
 `epsilon` by parallel composition) and cells below the hospital's `min_cell` are suppressed.
 The answer states which level was used and why, and every answer is charged to the hospital's
 count budget and written to the ledger.
@@ -14,11 +14,13 @@ verified generalisation (Topic 2) are meant to build on this interface.
 """
 from __future__ import annotations
 
+import secrets
 from dataclasses import asdict, dataclass, field
+from random import Random
 
 import duckdb
-import numpy as np
 
+from .analytics import discrete_laplace
 from .cohort import CohortSpec, cohort_sql
 from .ledger import Ledger
 from .policy import CountBudget, Policy, PolicyRefusal
@@ -62,7 +64,7 @@ def _cells(con: duckdb.DuckDBPyConnection, q: CountQuery, width: int) -> dict[tu
 
 
 def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget: CountBudget,
-           rng: np.random.Generator) -> dict:
+           rng: Random) -> dict:
     """One hospital's answer. Raises PolicyRefusal if the policy forbids it or the budget is spent."""
     budget.spend(q.epsilon)  # checks participation, 'counts' output and the remaining budget
     width = max(q.age_band_years, policy.min_age_band_years) if "age_band" in q.group_by else None
@@ -73,7 +75,7 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
     cells = []
     suppressed = 0
     for key, n in _cells(con, q, width or 1).items():
-        noisy = int(round(n + rng.laplace(0.0, 1.0 / q.epsilon)))
+        noisy = n + discrete_laplace(q.epsilon, rng)
         label = dict(zip(q.group_by, key))
         if "age_band" in label:
             lo = int(label["age_band"])
@@ -100,9 +102,9 @@ def federated_counts(dbs: dict[str, str], q: CountQuery, policies: dict[str, Pol
     for hid, db in sorted(dbs.items()):
         con = duckdb.connect(db, read_only=True)
         try:
-            answers[hid] = answer(con, q, policies[hid], budgets[hid], np.random.default_rng())
+            answers[hid] = answer(con, q, policies[hid], budgets[hid], secrets.SystemRandom())
             ledger.append("dp_count", node=hid, query="stratified_count", spec=q.to_dict(), epsilon=q.epsilon,
-                          mechanism="Laplace", sensitivity=1, policy_hash=policies[hid].digest,
+                          mechanism="discrete Laplace", sensitivity=1, policy_hash=policies[hid].digest,
                           age_band_years=answers[hid]["age_band_years"],
                           suppressed=answers[hid]["suppressed_cells"])
         except PolicyRefusal as r:

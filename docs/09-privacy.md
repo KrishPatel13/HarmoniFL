@@ -57,7 +57,7 @@ Trying several learning rates on private data multiplies the real privacy cost (
 
 ## Federated analytics (`analytics.py`)
 
-Feasibility counts get Laplace noise with scale 1/ε, and noisy counts below 11 are suppressed (the CMS small-cell rule). Every query is written to the ledger. Each hospital draws the noise for every answer from fresh operating-system randomness, here and in the query layer, and a node's `/count` ignores any seed in the request: noise from a seed anyone could know could be subtracted (`test_query_noise_is_fresh…`, `test_feasibility_noise_is_fresh…`, `test_node_count_draws_fresh_noise…`). Note: numpy's Laplace sampler is not hardened against floating-point attacks.
+Feasibility counts get discrete Laplace noise: an integer y with probability proportional to exp(−ε|y|), the whole-number form of Laplace noise with scale 1/ε, which makes a count of sensitivity 1 ε-DP. Noisy counts below 11 are suppressed (the CMS small-cell rule). Every query is written to the ledger. The sampler is exact (Canonne, Kamath & Steinke 2020, Algorithm 2): it works in integers on the exact rational value of ε, so the floating-point attacks on textbook Laplace samplers (Mironov 2012) don't apply, and it takes its random integers from `secrets.SystemRandom`, the operating system's cryptographic generator (`test_discrete_laplace_draws_exactly_its_distribution`, `test_every_count_release_adds_discrete_laplace_noise…`). Each hospital draws the noise for every answer afresh, here and in the query layer, and a node's `/count` ignores any seed in the request: noise from a seed anyone could know could be subtracted (`test_query_noise_is_fresh…`, `test_feasibility_noise_is_fresh…`, `test_node_count_draws_fresh_noise…`).
 
 ## Privacy ledger (`ledger.py`)
 

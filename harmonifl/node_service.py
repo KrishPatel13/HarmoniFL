@@ -114,11 +114,11 @@ class HospitalNode:
         con = duckdb.connect(self.info.db_path, read_only=True)
         try:  # fresh randomness: a caller who chose the seed could subtract the noise
             out = query.answer(con, cq, self.policy, CountBudget.from_ledger(self.policy, self.ledger, self.id),
-                               np.random.default_rng())
+                               secrets.SystemRandom())
         finally:
             con.close()
         self.ledger.append("dp_count", node=self.id, query="stratified_count", spec=cq.to_dict(), epsilon=cq.epsilon,
-                           mechanism="Laplace", sensitivity=1, policy_hash=self.policy.digest)
+                           mechanism="discrete Laplace", sensitivity=1, policy_hash=self.policy.digest)
         return out
 
     # ---- secure aggregation -------------------------------------------------------------------

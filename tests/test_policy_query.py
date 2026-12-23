@@ -1,6 +1,12 @@
+import math
+import random
+import secrets
+from collections import Counter
+
 import duckdb
-import numpy as np
 import pytest
+from fastapi.testclient import TestClient
+from scipy.stats import chisquare
 
 from harmonifl import analytics, policy, query
 from harmonifl.cohort import CohortSpec, cohort_sql
@@ -8,6 +14,7 @@ from harmonifl.experiments import _policy_filter
 from harmonifl.fl import FLConfig
 from harmonifl.dp import DPConfig
 from harmonifl.ledger import Ledger
+from harmonifl.node_service import HospitalNode, create_app
 from harmonifl.policy import CountBudget, Policy, PolicyRefusal
 
 
@@ -93,7 +100,7 @@ def test_query_widens_age_bands_to_policy_and_suppresses_small_cells(network, tm
     con = duckdb.connect(info.db_path, read_only=True)
     pol = Policy(hospital_id="a", min_age_band_years=20, min_cell=11)
     q = query.CountQuery(group_by=("age_band", "sex"), age_band_years=5, epsilon=1.0)
-    ans = query.answer(con, q, pol, CountBudget(pol), np.random.default_rng(0))
+    ans = query.answer(con, q, pol, CountBudget(pol), random.Random(0))
     assert ans["age_band_years"] == 20 and "widened" in ans["level_reason"]
     assert all(c["count"] >= 11 for c in ans["cells"])
     assert all(int(c["age_band"].split("-")[1]) - int(c["age_band"].split("-")[0]) == 19 for c in ans["cells"])
@@ -117,7 +124,7 @@ def test_query_noise_is_fresh_for_every_answer(network, tmp_path):
     q = query.CountQuery(group_by=("age_band", "sex"), epsilon=0.1)
     released = [query.federated_counts(dbs, q, pols, {h: CountBudget(p) for h, p in pols.items()},
                                        Ledger(tmp_path / f"q{k}.jsonl"))["per_hospital"] for k in range(2)]
-    seed0, rng = {}, np.random.default_rng(0)  # the old release: one seed-0 stream over the sorted hospitals
+    seed0, rng = {}, random.Random(0)  # what seed 0 would release: one stream over the sorted hospitals
     for h in sorted(dbs):
         con = duckdb.connect(dbs[h], read_only=True)
         seed0[h] = query.answer(con, q, pols[h], CountBudget(pols[h]), rng)
@@ -129,10 +136,48 @@ def test_feasibility_noise_is_fresh_for_every_answer(network, tmp_path):
     dbs = {str(i.hospital_id): i.db_path for i in network}
     released = [analytics.feasibility(dbs, CohortSpec(), epsilon=0.1, ledger=Ledger(tmp_path / f"f{k}.jsonl"))
                 ["per_node"] for k in range(2)]
-    seed0, rng = {}, np.random.default_rng(0)  # the old release: one seed-0 stream over the hospitals in order
+    seed0, rng = {}, random.Random(0)  # what seed 0 would release: one stream over the hospitals in order
     for h, db in dbs.items():
         con = duckdb.connect(db, read_only=True)
         true = con.execute(f"SELECT count(DISTINCT person_id) FROM ({cohort_sql(CohortSpec())})").fetchone()[0]
         con.close()
         seed0[h] = analytics.dp_count(true, 0.1, rng)
     assert released[0] != released[1] and seed0 not in released
+
+
+@pytest.mark.parametrize("epsilon", [0.1, 0.5, 3.0])
+def test_discrete_laplace_draws_exactly_its_distribution(epsilon):
+    """P(y) = (1 - q) / (1 + q) * q^|y| with q = exp(-epsilon), which makes a count of sensitivity 1 epsilon-DP.
+    0.5 and 3 are small exact ratios; the float 0.1 is 3602879701896397 / 2^55. Every draw is an int."""
+    n, q, rng = 50_000, math.exp(-epsilon), random.Random(1)
+    draws = Counter(analytics.discrete_laplace(epsilon, rng) for _ in range(n))
+    assert all(type(y) is int for y in draws)
+    k = math.floor(math.log(5 * (1 + q) / ((1 - q) * n)) / math.log(q))  # every bin expects at least 5 draws
+    observed = ([sum(c for y, c in draws.items() if y <= -k)] + [draws[y] for y in range(1 - k, k)]
+                + [sum(c for y, c in draws.items() if y >= k)])
+    tail = n * q ** k / (1 + q)
+    expected = [tail] + [n * (1 - q) / (1 + q) * q ** abs(y) for y in range(1 - k, k)] + [tail]
+    assert chisquare(observed, expected).pvalue > 0.01
+
+
+def test_every_count_release_adds_discrete_laplace_noise_from_the_os(network, tmp_path, monkeypatch):
+    """Feasibility counts, `harmonifl query` and a node's `/count` add `discrete_laplace` noise drawn from
+    `secrets.SystemRandom`, the operating system's cryptographic generator: with that swapped for a seeded one,
+    every release equals a rebuild from the same seed, so no other noise (numpy's floating-point Laplace) is added."""
+    monkeypatch.setattr(secrets, "SystemRandom", lambda: random.Random(7))
+    dbs = {str(i.hospital_id): i.db_path for i in network}
+    pols = {h: Policy(hospital_id=h, min_cell=1) for h in dbs}
+    q = query.CountQuery(group_by=("age_band", "sex"), epsilon=0.1)
+    ledger = Ledger(tmp_path / "l.jsonl")
+    feasible = analytics.feasibility(dbs, CohortSpec(), epsilon=0.1, ledger=ledger)["per_node"]
+    counts = query.federated_counts(dbs, q, pols, {h: CountBudget(p) for h, p in pols.items()}, ledger)
+    h0 = str(network[0].hospital_id)
+    node = TestClient(create_app(HospitalNode(network[0], pols[h0], tmp_path / "h.ledger.jsonl")))
+    assert node.post("/v1/count", json={"query": q.to_dict()}).json() == counts["per_hospital"][h0]
+    for h, db in dbs.items():
+        con = duckdb.connect(db, read_only=True)
+        true = con.execute(f"SELECT count(DISTINCT person_id) FROM ({cohort_sql(CohortSpec())})").fetchone()[0]
+        assert feasible[h] == analytics.dp_count(true, 0.1, random.Random(7))
+        assert counts["per_hospital"][h] == query.answer(con, q, pols[h], CountBudget(pols[h]), random.Random(7))
+        con.close()
+    assert {e["mechanism"] for e in ledger.entries() if e["kind"] == "dp_count"} == {"discrete Laplace"}

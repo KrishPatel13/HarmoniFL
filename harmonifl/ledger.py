@@ -82,7 +82,7 @@ class Ledger:
             for c in counts:
                 per_node[c["node"]] = per_node.get(c["node"], 0.0) + c["epsilon"]
             lines += ["", "## Federated analytics",
-                      f"- {len(counts)} DP count releases (Laplace, sensitivity 1, small cells suppressed); "
+                      f"- {len(counts)} DP count releases (discrete Laplace, sensitivity 1, small cells suppressed); "
                       f"worst per-hospital total epsilon by basic composition: {max(per_node.values()):.2f}."]
         pols = [e for e in es if e["kind"] == "policy"]
         if pols:
