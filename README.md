@@ -57,7 +57,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 103 tests, ~3 min on a laptop
+pytest -q                                   # 104 tests, ~3 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
@@ -100,7 +100,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 | Hierarchical FL | `fl.py` | local / central / flat / hier; HierFAVG; thin regions merged or kept; federated normalisation and recalibration; site intercepts | `test_hierarchy…equals_flat` |
 | Patient-level DP | `dp.py`, `fl.py` | Opacus DP-SGD per hospital, noise calibrated to target ε, RDP accounting; a hospital node draws its Poisson sampling and noise from the operating system's cryptographic generator, hardened as Opacus' `secure_mode` is, not from torch's generator or a seed | `test_dp_hits_target_epsilon`, `test_node_dp_randomness_comes_only…`, `test_os_poisson_loader…`, `test_os_gaussian…` |
 | Ledger | `ledger.py` | Append-only, hash-chained JSONL; generates the privacy statement | `test_ledger_chain_detects_tampering` |
-| Audits | `audit/` | LiRA, one-run canary audit with a no-noise power test, gradient-inversion probe | `test_one_run…`, `test_single_gradient…` |
+| Audits | `audit/` | LiRA, one-run canary audit with a no-noise power test, a white-box one-run audit with gradient canaries that catches a node adding a quarter of its claimed noise, gradient-inversion probe | `test_one_run…`, `test_white_box_audit_catches…`, `test_single_gradient…` |
 | Experiments | `experiments.py`, `figures.py`, `cli.py` | E1–E11, seeds, tuning, figures | `harmonifl demo` |
 | Decision support | `cds.py` | HL7 CDS Hooks `patient-view` service | `tests/test_cds.py` |
 | Sharing | `share.py` | Aggregates-only summary for real runs | `tests/test_share.py` |
@@ -143,7 +143,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                103 tests (pytest)
+tests/                104 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)

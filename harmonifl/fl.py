@@ -176,6 +176,8 @@ def local_train(node: Node, w: np.ndarray, cfg: FLConfig, round_seed: int | None
             loader = dpmod.OSPoissonLoader(loader)
             opt = dpmod.OSNoiseDPOptimizer(opt.original_optimizer, noise_multiplier=opt.noise_multiplier,
                                            max_grad_norm=opt.max_grad_norm, expected_batch_size=opt.expected_batch_size)
+        if getattr(node, "grad_canaries", None) is not None:  # audit only: white-box canaries (audit/onerun.py)
+            opt.attach_step_hook(node.grad_canaries)
     else:
         model_t = model
         loader = DataLoader(data, batch_size=cfg.batch_size, shuffle=True,

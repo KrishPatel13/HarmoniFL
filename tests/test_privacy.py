@@ -209,6 +209,24 @@ def test_one_run_bound_and_no_noise_power(nodes):
     assert wide["correct"] == loud["correct"] and wide["eps_lower_bound"] < loud["eps_lower_bound"]
 
 
+def test_white_box_audit_catches_a_node_with_a_quarter_of_its_noise(nodes, monkeypatch):
+    """Dirac gradient canaries in a hospital node's DP-SGD: no violation at the claimed eps, where the input canaries
+    find eps >= 0; every guess right with noise off; and a node adding a quarter of the noise it claims is caught."""
+    stream = np.random.default_rng(0)  # the node's operating-system randomness, made repeatable
+    monkeypatch.setattr(secrets, "token_bytes", lambda k: stream.bytes(k))
+    cfg = fl.FLConfig(mode="local", rounds=60, select_best=False, dp=dpmod.DPConfig(epsilon=1.0))
+    honest = onerun.run_white_box(nodes, cfg)
+    assert honest["claimed_epsilon"] == pytest.approx(1.0, abs=0.01) and honest["delta"] == cfg.dp.delta
+    assert 0 < honest["eps_lower_bound"] <= 1.0 and not honest["violation"]
+    loud = onerun.run_white_box(nodes, fl.FLConfig(**{**cfg.__dict__, "dp": dpmod.DPConfig(noise_multiplier=0.0)}))
+    assert loud["correct"] == loud["guesses"] and loud["eps_lower_bound"] > 4
+    honest_noise = dpmod.os_gaussian
+    monkeypatch.setattr(dpmod, "os_gaussian", lambda std, reference: honest_noise(std / 4, reference))
+    quiet = onerun.run_white_box(nodes, cfg)
+    assert quiet["claimed_epsilon"] == honest["claimed_epsilon"] and quiet["violation"]
+    assert all(n.X["train"].shape[1] == len(fl.FEATURES) for n in nodes if n.X)  # the canary columns are gone
+
+
 def test_one_run_bound_holds_for_approximate_dp():
     """With delta > 0 a mechanism may get more guesses right than the pure-DP binomial allows."""
     eps, delta, m = 1.0, 0.05, 100
