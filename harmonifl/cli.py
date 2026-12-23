@@ -5,7 +5,7 @@ import argparse
 import pathlib
 
 from . import experiments, pki, share, synth
-from .network import build_network_from_eicu
+from .network import build_network_from_eicu, preflight_eicu
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -25,6 +25,11 @@ def main(argv: list[str] | None = None) -> None:
     h.add_argument("--eicu-dir", required=True)
     h.add_argument("--out", required=True, help="writes OUT/network; then run `harmonifl suite --out OUT --no-faults`")
     h.add_argument("--min-stays", type=int, default=100)
+    pf = sub.add_parser("preflight-eicu", help="before harmonize-eicu: the columns it reads, free disk, memory")
+    pf.add_argument("--eicu-dir", required=True)
+    pf.add_argument("--out", required=True, help="the --out you will give harmonize-eicu")
+    pf.add_argument("--min-free-gib", type=float, default=40, help="placeholder until a full-size rehearsal")
+    pf.add_argument("--min-memory-gib", type=float, default=16, help="placeholder until a full-size rehearsal")
     sh = sub.add_parser("share", help="write RUN/shareable_summary.md: aggregates only, small cells suppressed")
     sh.add_argument("--run", required=True)
     x = sub.add_parser("crosssite-check", help="count patients with stays at >1 hospital (one aggregate number)")
@@ -98,6 +103,13 @@ def main(argv: list[str] | None = None) -> None:
     elif a.cmd == "harmonize-eicu":
         infos = build_network_from_eicu(a.eicu_dir, pathlib.Path(a.out) / "network", min_stays=a.min_stays)
         print(f"built {len(infos)} hospital nodes under {a.out}/network")
+    elif a.cmd == "preflight-eicu":
+        problems = preflight_eicu(a.eicu_dir, a.out, a.min_free_gib, a.min_memory_gib)
+        for problem in problems:
+            print(f"preflight: {problem}")
+        if problems:
+            raise SystemExit(1)
+        print("preflight passed: every column harmonize-eicu reads is there, and enough free disk and memory")
     elif a.cmd == "share":
         share.shareable_summary(a.run)
         print(f"wrote {a.run}/shareable_summary.md")

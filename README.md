@@ -72,6 +72,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 | `harmonifl demo --out DIR [--seeds N]` | Quick end-to-end run on a small synthetic network |
 | `harmonifl suite --out DIR [--seeds N] [--no-audits] [--no-faults] [--no-gate] [--no-synthetic]` | All experiments E1–E12 plus audits |
 | `harmonifl harmonize-eicu --eicu-dir DIR --out DIR [--min-stays N]` | Real eICU or the open demo → one OMOP database per hospital (**your machine only**) |
+| `harmonifl preflight-eicu --eicu-dir DIR --out DIR` | Before `harmonize-eicu`: every column it reads, free disk space, memory (no data values shown) |
 | `harmonifl crosssite-check --eicu-dir DIR` | One number: patients with stays at more than one hospital |
 | `harmonifl share --run DIR` | Writes `shareable_summary.md`: aggregates only, small cells suppressed |
 | `harmonifl figures --run DIR` | Redraws the SVG figures from `results.json` |

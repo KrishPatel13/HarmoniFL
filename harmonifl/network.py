@@ -6,8 +6,12 @@ federation is heterogeneous in *format* while ground truth is preserved.
 """
 from __future__ import annotations
 
+import csv
+import gzip
 import json
+import os
 import pathlib
+import shutil
 from dataclasses import asdict, dataclass
 
 import duckdb
@@ -75,6 +79,7 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
     stage = workdir / "staging"
     stage.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect()
+    con.execute(f"SET temp_directory = '{stage / 'tmp'}'")  # spilled rows stay here, not in the current folder
     stcm_names = load_source_to_concept_map(Vocabulary())
     labs = ", ".join("'" + x.replace("'", "''") + "'" for x in
                      stcm_names[stcm_names.source_vocabulary_id == "EICU_LAB"].source_code)
@@ -122,3 +127,32 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
     (workdir / "registry.json").write_text(json.dumps([asdict(i) for i in infos], indent=1))
     (workdir / "SOURCE").write_text("eicu")
     return infos
+
+
+def preflight_eicu(eicu_dir: str | pathlib.Path, out: str | pathlib.Path, min_free_gib: float,
+                   min_memory_gib: float) -> list[str]:
+    """Problems that would stop `build_network_from_eicu` partway: a column it reads is missing, too little
+    free disk where OUT goes, too little memory. Reads only each table's header line, and the messages
+    name only expected columns and machine sizes, never a value from the files."""
+    problems = []
+    for name, columns in eicu.COLUMNS.items():
+        path = pathlib.Path(eicu_dir) / f"{name}.csv.gz"
+        try:
+            with gzip.open(path, "rt", newline="") as f:
+                header = {c.strip().lower() for c in next(csv.reader(f))}
+        except (OSError, EOFError, StopIteration, UnicodeDecodeError, csv.Error):
+            problems.append(f"{path.name}: cannot read its header line")
+            continue
+        missing = [c for c in columns if c not in header]
+        if missing:
+            problems.append(f"{path.name}: missing columns {', '.join(missing)}")
+    disk = pathlib.Path(out).resolve()
+    while not disk.exists():
+        disk = disk.parent
+    free = shutil.disk_usage(disk).free / 2**30
+    if free < min_free_gib:
+        problems.append(f"{free:.1f} GiB free on the disk that will hold {out}; asked for {min_free_gib:g} GiB")
+    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    if memory < min_memory_gib:
+        problems.append(f"{memory:.1f} GiB of memory; asked for {min_memory_gib:g} GiB")
+    return problems

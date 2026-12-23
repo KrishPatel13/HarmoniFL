@@ -23,6 +23,16 @@ from ..omop import person_id
 VITAL_PERIODIC = ["heartrate", "respiration", "sao2", "temperature", "systemicsystolic",
                   "systemicdiastolic", "systemicmean"]
 VITAL_APERIODIC = ["noninvasivesystolic", "noninvasivediastolic", "noninvasivemean"]
+# Every column the real-data path (`harmonifl harmonize-eicu`) reads; `harmonifl preflight-eicu` checks them.
+COLUMNS = {
+    "hospital": ["hospitalid", "region", "teachingstatus", "numbedscategory"],
+    "patient": ["patientunitstayid", "patienthealthsystemstayid", "uniquepid", "hospitalid", "gender", "age",
+                "ethnicity", "hospitaladmitoffset", "hospitaldischargeyear", "hospitaldischargeoffset",
+                "hospitaldischargelocation", "hospitaldischargestatus", "unitdischargeoffset"],
+    "lab": ["patientunitstayid", "labresultoffset", "labname", "labresult", "labmeasurenamesystem"],
+    "vitalPeriodic": ["patientunitstayid", "observationoffset", *VITAL_PERIODIC],
+    "vitalAperiodic": ["patientunitstayid", "observationoffset", *VITAL_APERIODIC],
+}
 IMPLICIT_VITAL_UNITS = {"heart_rate": "/min", "resp_rate": "/min", "spo2": "%", "temperature": "Cel",
                         "sbp": "mm[Hg]", "dbp": "mm[Hg]", "mbp": "mm[Hg]"}
 GENDER = {"Male": V.STANDARD["gender_male"][0], "Female": V.STANDARD["gender_female"][0]}

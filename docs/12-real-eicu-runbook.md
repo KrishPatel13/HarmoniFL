@@ -20,10 +20,18 @@ bash scripts/run_local_eicu.sh /path/to/eicu-crd/2.0          # output: ~/harmon
 
 The script refuses output folders inside the repository or in cloud-synced locations, checks the five input tables exist, then runs:
 
+0. `harmonifl preflight-eicu --eicu-dir DIR --out OUT`: before the long staging step, checks that each table has every column step 2 reads (it reads only the header line), that the disk holding OUT has 40 GiB free and that the machine has 16 GiB of memory. Both figures are placeholders until a full-size rehearsal measures what the run needs; to change them, set `MIN_FREE_GIB` or `MIN_MEMORY_GIB` before the command (`MIN_MEMORY_GIB=8 bash scripts/run_local_eicu.sh ...`). Its messages name only expected columns and sizes, never a value from the files.
 1. `harmonifl crosssite-check --eicu-dir DIR`: one aggregate number, how many patients have stays at more than one hospital. It decides whether the cross-site composition experiment is possible.
-2. `harmonifl harmonize-eicu --eicu-dir DIR --out OUT --min-stays 500`: stages the large tables to Parquet (in-scope labs only, −24 h to +48 h around ICU admission, hourly vital medians) and builds one OMOP database per hospital with at least 500 stays.
-3. `harmonifl suite --out OUT --seeds 5 --no-faults`: E1–E7 and E9 plus audits. The quality gate excludes failing hospitals from every arm (`--no-gate` to inspect).
+2. `harmonifl harmonize-eicu --eicu-dir DIR --out OUT --min-stays 500`: stages the large tables to Parquet (in-scope labs only, −24 h to +48 h around ICU admission, hourly vital medians) and builds one OMOP database per hospital with at least 500 stays. DuckDB's temporary files go to `OUT/network/staging/tmp`, not the folder you run the script from.
+3. `harmonifl suite --out OUT --seeds 5 --no-faults`: E1–E7 and E9–E12 plus audits. The quality gate excludes failing hospitals from every arm (`--no-gate` to inspect).
 4. `harmonifl share --run OUT`: writes `shareable_summary.md` with aggregates only (no per-hospital counts, no rows, small cells suppressed).
+
+### If a step fails, or you run the script again
+
+- A step's errors go only to `OUT/logs/<step>.log`, because error messages can quote data values. The screen says which step failed and, for a Python error, its type (for example `MemoryError`), never its message. Read the log on your machine only.
+- Run the same command again to carry on. The script skips a step that already finished with the same command (a step that finished has `OUT/logs/<step>.done`) and shows its saved output (`OUT/logs/<step>.out`). Steps 2–4 depend on each other: once one runs again, the ones after it run again too. Steps 0 and 1 are checks that nothing later depends on.
+- To redo a step, delete its `.done` file.
+- A suite that didn't finish leaves its ledger behind. Running step 3 again moves it to `OUT/logs/ledger.unfinished.<time>.jsonl`, so the privacy statement covers only the run that finished.
 
 ## What to look at afterwards (in the shareable summary)
 
