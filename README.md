@@ -137,6 +137,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 | 18 | [Policy and query layers](docs/18-policy-and-query.md) | Per-hospital rules, refusals, policy-aware counts |
 | 19 | [Synthetic vs federated vs central](docs/19-synthetic-vs-federated.md) | E12: DP synthetic data compared with federated learning at equal ε |
 | 20 | [Tutorial](docs/20-tutorial.md) | A new teammate's first hour: install, tests, both demos, policies, a query, the ledger |
+| 21 | [Core study: the per-hospital cost of privacy](docs/21-calibration-study.md) | E13: what DP costs in calibration and ranking, and what a hospital can repair on site |
 | — | [Course documents](docs/course/) | Proposal draft and term kit |
 | — | [Demo results](docs/results/) | Full results and generated privacy statement |
 

@@ -15,18 +15,24 @@ def calibration(y: np.ndarray, p: np.ndarray) -> tuple[float, float]:
 
 def calibration_in_the_large(y: np.ndarray, p: np.ndarray, iters: int = 50) -> float:
     """Intercept a of logit P(y=1) = a + logit(p) (slope fixed at 1). 0 is ideal; a > 0 means
-    predicted risks are too low on average, a < 0 too high."""
+    predicted risks are too low on average, a < 0 too high.
+
+    A Newton step that leaves the bracket of intercepts seen to be too low and too high is replaced by
+    bisection: from a badly calibrated model plain Newton overshoots to where the Hessian vanishes."""
     offset = np.log(np.clip(p, 1e-6, 1 - 1e-6) / np.clip(1 - p, 1e-6, 1))
-    a = 0.0
+    a, lo, hi = 0.0, -30.0, 30.0
     for _ in range(iters):
         q = 1 / (1 + np.exp(-(a + offset)))
         grad, hess = float(np.sum(y - q)), float(np.sum(q * (1 - q)))
-        if hess <= 0:
+        if grad > 0:
+            lo = a
+        else:
+            hi = a
+        newton = a + grad / hess if hess > 0 else np.inf
+        new = newton if lo <= newton <= hi else (lo + hi) / 2
+        if abs(new - a) < 1e-10:
             break
-        step = grad / hess
-        a += step
-        if abs(step) < 1e-10:
-            break
+        a = new
     return float(a)
 
 

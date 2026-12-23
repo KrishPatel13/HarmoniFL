@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 import pathlib
 
-from . import experiments, pki, share, synth
+from . import calstudy, experiments, pki, share, synth
 from .network import build_network_from_eicu, preflight_eicu
 
 
@@ -21,6 +21,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--no-faults", action="store_true", help="skip E8 (needed for networks built from real eICU)")
     s.add_argument("--no-gate", action="store_true", help="train on hospitals that fail the DQ gate too")
     s.add_argument("--no-synthetic", action="store_true", help="skip E12 (pooled DP synthetic data)")
+    cs = sub.add_parser("calibration", help="E13: per-hospital cost of patient-level DP, and what on-site "
+                                            "recalibration repairs; reuses OUT/network if it exists")
+    cs.add_argument("--out", required=True)
+    cs.add_argument("--seeds", type=int, default=5)
     h = sub.add_parser("harmonize-eicu", help="real eICU-CRD or the open demo -> per-hospital OMOP (LOCAL ONLY)")
     h.add_argument("--eicu-dir", required=True)
     h.add_argument("--out", required=True, help="writes OUT/network; then run `harmonifl suite --out OUT --no-faults`")
@@ -100,6 +104,9 @@ def main(argv: list[str] | None = None) -> None:
         experiments.run_suite(a.out, synth.SynthConfig(), seeds=tuple(range(a.seeds)),
                               audits=not a.no_audits, faults=not a.no_faults, gate=not a.no_gate,
                               synthetic=not a.no_synthetic)
+    elif a.cmd == "calibration":
+        calstudy.run(a.out, seeds=range(a.seeds))
+        print(f"wrote {a.out}/calibration_study.md (aggregates only); calibration_hospitals_PRIVATE.json stays private")
     elif a.cmd == "harmonize-eicu":
         infos = build_network_from_eicu(a.eicu_dir, pathlib.Path(a.out) / "network", min_stays=a.min_stays)
         print(f"built {len(infos)} hospital nodes under {a.out}/network")
