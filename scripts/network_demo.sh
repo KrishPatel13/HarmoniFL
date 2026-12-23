@@ -38,4 +38,4 @@ for P in $(seq 9101 $((PORT - 1))); do  # wait until every node answers
 done
 echo "$((PORT - 9101)) hospital nodes up (mutual TLS); coordinating..."
 harmonifl coordinate --nodes "$OUT/nodes.json" --out "$OUT/run" --epsilon "$EPS"
-echo "Each hospital's own ledger: $OUT/network/*.ledger.jsonl"
+echo "Each hospital's own ledger: $OUT/network/h*/omop.ledger.jsonl"
