@@ -1,6 +1,7 @@
 import json
 import pathlib
 import random
+import secrets
 import socket
 import ssl
 import subprocess
@@ -172,6 +173,25 @@ def test_node_draws_dp_sampling_and_noise_from_fresh_randomness(network, tmp_pat
     args = {"weights": [0.0] * (f + 1), "round": 0, "tau": 0}
     first, second = (coordinator.secure_sum(clients, "train", "r0|t0|national", args) for _ in range(2))
     assert (np.abs(first - second).max() > 1e-6) == fresh
+
+
+def test_node_dp_randomness_is_a_whole_generator_state_from_the_os(network, tmp_path, monkeypatch):
+    """A node's Poisson sampling and noise come only from the 19,968-bit generator state it draws from the operating
+    system for every request (`dp.seed_torch_from_os`), never from a seed: with that draw fixed, the same request
+    gives the same update, and another draw a different one."""
+    clients = {c.get("/info")["node_id"]: c for c in _clients(network[:3], tmp_path)}
+    f = len(fl.FEATURES)
+    for c in clients.values():
+        c.post("/normalize", {"mean": [0.0] * f, "std": [1.0] * f})
+        c.post("/train/setup", {"cfg": cfg_to_dict(fl.FLConfig(mode="flat", dp=DPConfig(3.0)))})
+    draws, pick, real = [np.random.default_rng(k).bytes(4 * 624) for k in (1, 2)], [0], secrets.token_bytes
+    monkeypatch.setattr(secrets, "token_bytes", lambda n: draws[pick[0]] if n == 4 * 624 else real(n))
+    args = {"weights": [0.0] * (f + 1), "round": 0, "tau": 0}
+    first, second = (coordinator.secure_sum(clients, "train", "r0|t0|national", args) for _ in range(2))
+    pick[0] = 1
+    third = coordinator.secure_sum(clients, "train", "r0|t0|national", args)
+    np.testing.assert_array_equal(first, second)
+    assert np.abs(first - third).max() > 1e-6
 
 
 def test_nodes_refuse_reused_contexts_small_groups_and_bad_tokens(network, tmp_path):

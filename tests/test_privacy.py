@@ -1,5 +1,8 @@
+import secrets
+
 import numpy as np
 import pytest
+import torch
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 
@@ -131,6 +134,30 @@ def test_dp_hits_target_epsilon(nodes):
     res = fl.run(nodes, fl.FLConfig(mode="hier", rounds=3, min_k=1, lr=0.5, dp=dpmod.DPConfig(epsilon=2.0)))
     eps = np.array(list(res.epsilons.values()))
     assert np.all(eps <= 2.0 + 1e-3) and np.all(eps > 1.9)
+
+
+def test_torch_generator_gets_a_whole_state_from_the_os(monkeypatch):
+    """DP-SGD on a node draws from all 624 words of torch's Mersenne Twister, taken from the operating system:
+    torch keeps only 32 bits of a seed, and 2**32 seeds can all be tried."""
+    torch.manual_seed(5)
+    a = torch.rand(8)
+    torch.manual_seed(5 + 2 ** 40)
+    assert torch.equal(torch.rand(8), a)  # the bits above 32 made no difference
+    words = np.random.default_rng(1).integers(0, 2 ** 32, 624, dtype=np.uint32)
+    real = secrets.token_bytes
+    monkeypatch.setattr(secrets, "token_bytes", lambda n: words.tobytes() if n == 4 * 624 else real(n))
+    first = []
+    for seed in (0, 1):  # whatever came before, including the normal sample torch caches after a randn
+        torch.manual_seed(seed)
+        torch.randn(1)
+        dpmod.seed_torch_from_os()
+        first.append(torch.randn(1))
+    assert torch.equal(first[0], first[1])
+    dpmod.seed_torch_from_os()
+    mt = np.random.MT19937()  # numpy's Mersenne Twister with the same 624 words, mixed before its first output
+    mt.state = {"bit_generator": "MT19937", "state": {"key": words, "pos": 624}}
+    expected = ((mt.random_raw(5000) & 0xFFFFFF) * 2.0 ** -24).astype(np.float32)  # torch's float from 32 bits
+    np.testing.assert_array_equal(torch.rand(5000).numpy(), expected)
 
 
 def test_one_run_bound_and_no_noise_power(nodes):

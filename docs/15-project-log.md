@@ -94,4 +94,5 @@ Documentation for every step, pushed to GitHub with 32 issues in six milestones.
 - Count noise is now fresh: each hospital draws it from operating-system randomness for every query answer and feasibility count, and a node's `/count` ignores any seed in the request. DP-SGD's training noise is still seeded from the run's seed, which on the network the coordinator chooses ([docs/13](13-known-gaps.md#privacy-doc)).
 - DP-SGD on a hospital node is now fresh too: for every training request the node seeds Opacus' Poisson sampling and noise with operating-system randomness instead of the coordinator's seed. Without DP the networked model still equals the simulator's to 1e-6; under DP only ε matches. The simulator keeps seeded noise, so its numbers are unchanged.
 - Count noise is exact discrete Laplace noise: whole numbers drawn with the sampler of Canonne, Kamath and Steinke (2020) from the operating system's cryptographic generator, so the floating-point attacks on Laplace samplers (Mironov 2012) don't apply to feasibility counts, `harmonifl query` or a node's `/count`.
-- 90 tests pass.
+- A hospital node no longer seeds DP-SGD at all: torch keeps only 32 bits of a seed, so all 2^32 could be tried. For every training request it fills all 624 words of the generator's state (19,968 bits) from the operating system.
+- 92 tests pass.

@@ -8,9 +8,12 @@ Accounting uses the RDP accountant over (noise multiplier, Poisson sampling rate
 from __future__ import annotations
 
 import math
+import secrets
 import warnings
 from dataclasses import dataclass
 
+import numpy as np
+import torch
 from opacus.accountants import RDPAccountant
 from opacus.accountants.utils import get_noise_multiplier
 
@@ -49,3 +52,25 @@ def epsilon_spent(sigma: float, q: float, steps: int, delta: float) -> float:
     acc = RDPAccountant()
     acc.history = [(sigma, q, steps)]
     return float(acc.get_epsilon(delta))
+
+
+# torch's CPU generator state (`torch.get_rng_state()`, 5,056 bytes): a Mersenne Twister's 624 32-bit words,
+# each kept in 8 bytes, the counters saying where its next output comes from, and flags for cached normal samples
+_TORCH_STATE = np.dtype({"names": ["seed", "left", "seeded", "next", "words", "normal_valid", "float_normal_valid"],
+                         "formats": ["u8", "i4", "i4", "u8", ("u8", 624), "i4", "u1"],
+                         "offsets": [0, 8, 12, 16, 24, 5040, 5052], "itemsize": 5056})
+
+
+def seed_torch_from_os() -> None:
+    """Give torch's default generator, which Opacus uses for Poisson sampling and noise, a whole new state from
+    the operating system: all 624 words of its Mersenne Twister, 19,968 bits.
+
+    `torch.manual_seed` keeps only 32 bits of any seed, so someone who saw one hospital's update and knew its
+    other patients could try all 2**32 seeds; a state drawn in full can't be searched. As after seeding, the
+    generator mixes the words before its first output, and no cached normal sample survives from before.
+    """
+    state = torch.get_rng_state().numpy().copy()
+    s = state.view(_TORCH_STATE)
+    s["words"][0] = np.frombuffer(secrets.token_bytes(4 * 624), np.uint32)
+    s["seed"], s["left"], s["seeded"], s["next"], s["normal_valid"], s["float_normal_valid"] = 0, 1, 1, 0, 0, 0
+    torch.set_rng_state(torch.from_numpy(state))

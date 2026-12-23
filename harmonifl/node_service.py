@@ -168,8 +168,9 @@ class HospitalNode:
             w_g = np.asarray(args["weights"], dtype=np.float64)
             if self.cfg.dp is None:  # seeded, so the networked model equals the simulator's
                 seed = fl._seed(self.cfg.seed, args["round"], args["tau"], self.id)
-            else:  # fresh randomness for Opacus' Poisson sampling and noise: the coordinator chose cfg.seed
-                seed = secrets.randbits(32)  # all of a seed that torch's generator keeps
+            else:  # Opacus' Poisson sampling and noise from a whole new generator state: the coordinator chose cfg.seed
+                dpmod.seed_torch_from_os()
+                seed = None
             w_i = fl.local_train(self.node, w_g, self.cfg, round_seed=seed)
             return np.append((w_i - w_g) * self.node.n(), self.node.n())
         raise HTTPException(400, f"unknown operation {op!r}")

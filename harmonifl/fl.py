@@ -159,8 +159,9 @@ def bce(y: np.ndarray, p: np.ndarray) -> float:
     return float(-(y * np.log(p) + (1 - y) * np.log(1 - p)).mean())
 
 
-def local_train(node: Node, w: np.ndarray, cfg: FLConfig, round_seed: int) -> np.ndarray:
-    torch.manual_seed(round_seed)
+def local_train(node: Node, w: np.ndarray, cfg: FLConfig, round_seed: int | None) -> np.ndarray:
+    if round_seed is not None:  # None: the caller set torch's generator (a hospital node under DP)
+        torch.manual_seed(round_seed)
     model = make_model(cfg.model, node.X["train"].shape[1])
     vector_to_parameters(torch.tensor(w, dtype=torch.float32), model.parameters())
     opt = torch.optim.SGD(model.parameters(), lr=cfg.lr)
