@@ -14,7 +14,7 @@ import pathlib
 
 import duckdb
 
-from .experiments import summary_table
+from .experiments import paired_table, summary_table
 
 SMALL_CELL = 11
 
@@ -53,6 +53,9 @@ def shareable_summary(run_dir: str | pathlib.Path) -> str:
              f"- DP feasibility count (network total, eps=0.1 per hospital, rounded): "
              f"{'n/a' if total is None else round(total, -2):,}.", "",
              *summary_table(out["rows"])]
+    paired = paired_table(out["rows"])
+    if paired:
+        lines += ["", *paired]
     if "audits" in out:
         a = out["audits"]
         lines += ["", "## Audits",

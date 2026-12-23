@@ -21,11 +21,13 @@
 
 ### Protocol
 
-- Patient-level 60/20/20 splits inside each hospital.
+- Patient-level 60/20/20 splits inside each hospital, the same in every seed and arm.
 - Every arm tries three learning rates and keeps the one with the lowest federated validation loss. Non-private arms search on real validation data (grid 0.1, 0.3, 1.0). DP arms search on a synthetic proxy network (grid 0.25, 0.5, 1.0) and then train once on the real hospitals.
 - 20 national rounds; best federated-validation round kept; intercept-only recalibration on validation data.
 - Logistic regression by default.
 - Mean ± SD over seeds.
+- Every arm reports, on the pooled test set, the measures published eICU mortality models are usually compared on: AUROC, AUPRC, Brier score, calibration slope, calibration in the large (the calibration intercept with the slope fixed at 1; 0 is ideal), ECE (10 bins of predicted risk with about equal numbers of patients) and worst-hospital AUROC (the lowest among hospitals with at least 5 test deaths).
+- Each arm that trains across hospitals on E2's cohort (E3–E5, E7, E9–E11) is also compared with E2 seed by seed: `results.md` and `shareable_summary.md` give the mean ± SD of the per-seed differences on every measure above ([example](results/paired_small_2_seeds.md): the 6-hospital small network, 2 seeds). Every seed tests the same patients, so that SD shows how much training varies, not how much the test set could. An arm that a hospital's policy left a hospital out of is tested on fewer patients and isn't paired.
 
 Run it: `harmonifl suite --out runs/suite --seeds 5` (or `harmonifl demo` for a quick version).
 
@@ -47,7 +49,7 @@ Run it: `harmonifl suite --out runs/suite --seeds 5` (or `harmonifl demo` for a 
 | E9 thin regions, merge | 0.698 ± 0.004 | 0.555 ± 0.062 | 0.77 ± 0.03 | 0.083 | 3 |
 | E9 thin regions, keep | 0.700 ± 0.004 | 0.553 ± 0.063 | 0.77 ± 0.03 | 0.083 | 3 |
 
-Full output: [results/demo_results.md](results/demo_results.md) (v0.5, 3 seeds). A v0.6 run with 2 seeds, calibration-in-the-large in every row and E8 per seed is in [results/demo_results_v0.6.md](results/demo_results_v0.6.md); its main-arm numbers agree with the table below within seed noise. The networked demo's report is in [results/network_demo_report.md](results/network_demo_report.md). That run was seeded; under DP each node now draws fresh noise, so the demo's numbers change from run to run. Its 6 hospitals have 1 to 9 deaths in each test set, so the spread is wide: over 10 networked runs at ε = 3 the mean per-hospital AUROC ranged from 0.70 to 0.91, and over 32 seeds of the simulator from 0.67 to 0.90.
+This table predates the AUPRC and ECE columns and the paired differences; every suite run now writes them to `results.md`. Full output: [results/demo_results.md](results/demo_results.md) (v0.5, 3 seeds). A v0.6 run with 2 seeds, calibration-in-the-large in every row and E8 per seed is in [results/demo_results_v0.6.md](results/demo_results_v0.6.md); its main-arm numbers agree with the table below within seed noise. The networked demo's report is in [results/network_demo_report.md](results/network_demo_report.md). That run was seeded; under DP each node now draws fresh noise, so the demo's numbers change from run to run. Its 6 hospitals have 1 to 9 deaths in each test set, so the spread is wide: over 10 networked runs at ε = 3 the mean per-hospital AUROC ranged from 0.70 to 0.91, and over 32 seeds of the simulator from 0.67 to 0.90.
 
 ![Privacy–utility curve](figures/privacy_utility.svg)
 

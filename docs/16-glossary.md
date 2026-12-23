@@ -4,9 +4,10 @@
 |---|---|
 | **APACHE** | A widely used ICU severity-of-illness score, mostly used to benchmark ICUs |
 | **AUROC** | Area under the ROC curve: how well a model ranks patients who died above those who didn't (0.5 = coin flip, 1 = perfect) |
+| **AUPRC** | Area under the precision–recall curve: how often the patients a model ranks as high risk actually died, averaged over cut-offs; a model ranking at random scores about the death rate, so it is harsher than AUROC when deaths are rare |
 | **Athena** | OHDSI's download site for standard vocabularies (LOINC, SNOMED, …) with concept ids and hierarchies |
 | **Brier score** | Mean squared error of predicted probabilities; lower is better |
-| **Calibration slope / intercept** | Whether predicted risks match observed rates; slope 1 and intercept 0 are ideal; slope < 1 means predictions are too extreme |
+| **Calibration slope / intercept** | Whether predicted risks match observed rates; slope 1 and intercept 0 are ideal; slope < 1 means predictions are too extreme. The intercept here is fitted with the slope fixed at 1 ("calibration in the large"): below 0, predicted risks are too high on average |
 | **CDS Hooks** | HL7 standard for an EHR to call an external decision-support service and show its "cards" in the clinician's workflow |
 | **Cohort** | The set of patients included in the dataset |
 | **Cross-silo FL** | Federated learning between a few large, reliable organisations (like hospitals), as opposed to millions of phones |
@@ -16,6 +17,7 @@
 | **DP-SGD** | Training with DP: clip each example's gradient and add Gaussian noise |
 | **DuckDB** | An embedded database in a single file; one per hospital here |
 | **DUA** | Data use agreement; PhysioNet's credentialed DUA governs eICU and MIMIC |
+| **ECE (expected calibration error)** | Average gap between predicted risk and observed death rate across bins of predicted risk (here 10 bins with about equal numbers of patients), weighted by each bin's size; 0 is ideal |
 | **eICU-CRD** | eICU Collaborative Research Database: about 200,000 ICU stays at 208 US hospitals (2014–2015), on PhysioNet |
 | **ε (epsilon), δ (delta)** | DP privacy parameters; here δ = 1e-5 and ε ∈ {1, 3, 8} |
 | **FedAvg** | Federated averaging: the server averages hospitals' model updates weighted by data size |

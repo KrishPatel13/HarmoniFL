@@ -196,8 +196,8 @@ def _log_release(ledger: Ledger, artifact: str, res: fl.RunResult, nodes: list[f
 def _row(name: str, res: fl.RunResult, ev: dict) -> dict:
     p = ev["pooled"]
     return {"experiment": name, "auroc": p.get("auroc"), "auprc": p.get("auprc"), "brier": p.get("brier"),
-            "cal_slope": p.get("cal_slope"), "cal_in_the_large": p.get("cal_in_the_large"),
-            "worst_hospital_auroc": ev["worst_hospital_auroc"],
+            "cal_slope": p.get("cal_slope"), "cal_in_the_large": p.get("cal_in_the_large"), "ece": p.get("ece"),
+            "worst_hospital_auroc": ev["worst_hospital_auroc"], "n_test": p.get("n"),
             "epsilon_max": max(res.epsilons.values()) if res.epsilons else None,
             "best_round": res.best_round, "bytes_up": sum(res.bytes_up.values()) if res.bytes_up else 0,
             "thin_groups": res.thin_groups, "seconds": round(res.seconds, 1), "reliability": ev["reliability"]}
@@ -448,28 +448,79 @@ def aggregate(rows: list[dict]) -> list[dict]:
         if not v:
             return None, None
         return float(sum(v) / len(v)), (float(statistics.stdev(v)) if len(v) > 1 else None)
-    return [{"experiment": name, "seeds": len(rs), "auroc": ms(rs, "auroc"), "worst": ms(rs, "worst_hospital_auroc"),
+    return [{"experiment": name, "seeds": len(rs), "auroc": ms(rs, "auroc"), "auprc": ms(rs, "auprc"),
+             "worst": ms(rs, "worst_hospital_auroc"),
              "cal_slope": ms(rs, "cal_slope"), "citl": ms(rs, "cal_in_the_large"), "brier": ms(rs, "brier"),
-             "epsilon_max": ms(rs, "epsilon_max")[0],
+             "ece": ms(rs, "ece"), "epsilon_max": ms(rs, "epsilon_max")[0],
              "lrs": sorted({r["lr"] for r in rs if r.get("lr") is not None})} for name, rs in by.items()]
 
 
-def _pm(pair, nd=3) -> str:
+def _pm(pair, nd=3, sign="") -> str:
     mean, sd = pair
     if mean is None:
         return ""
-    return f"{mean:.{nd}f}" + (f" \u00b1 {sd:.{nd}f}" if sd is not None else "")
+    return f"{mean:{sign}.{nd}f}" + (f" \u00b1 {sd:.{nd}f}" if sd is not None else "")
 
 
 def summary_table(rows: list[dict]) -> list[str]:
-    lines = ["| Experiment | seeds | AUROC | worst-hospital AUROC | cal. slope | cal. in the large | Brier | "
-             "eps (max) | lr chosen |",
-             "|---|---|---|---|---|---|---|---|---|"]
+    lines = ["| Experiment | seeds | AUROC | AUPRC | worst-hospital AUROC | cal. slope | cal. in the large | Brier | "
+             "ECE | eps (max) | lr chosen |",
+             "|---|---|---|---|---|---|---|---|---|---|---|"]
     for a in aggregate(rows):
-        lines.append(f"| {a['experiment']} | {a['seeds']} | {_pm(a['auroc'])} | {_pm(a['worst'])} | "
-                     f"{_pm(a['cal_slope'], 2)} | {_pm(a['citl'], 2)} | {_pm(a['brier'])} | "
+        lines.append(f"| {a['experiment']} | {a['seeds']} | {_pm(a['auroc'])} | {_pm(a['auprc'])} | {_pm(a['worst'])} | "
+                     f"{_pm(a['cal_slope'], 2)} | {_pm(a['citl'], 2)} | {_pm(a['brier'])} | {_pm(a['ece'])} | "
                      f"{_fmt(a['epsilon_max'], 2)} | "
                      f"{', '.join(f'{x:g}' for x in a['lrs'])} |")
+    return lines
+
+
+FEDERATED = ("E3", "E4", "E5", "E7", "E9", "E10", "E11")  # train across hospitals, on E2's cohort and test patients
+PAIRED = (("auroc", 3), ("auprc", 3), ("worst_hospital_auroc", 3), ("cal_slope", 2), ("cal_in_the_large", 2),
+          ("brier", 3), ("ece", 3))
+
+
+def paired_differences(rows: list[dict], reference: str = "E2 centralized") -> list[dict]:
+    """Each federated arm minus the centralised one, seed by seed: mean and sample SD of the differences.
+
+    A seed is paired only if both arms were tested on the same patients. Each hospital's split is the
+    same in every seed and arm, so that holds unless a hospital's policy left a hospital out of the
+    arm, which then has fewer test patients (`n_test`) than the centralised arm."""
+    ref = {r["seed"]: r for r in rows if r["experiment"] == reference}
+    pairs: dict[str, list[tuple[dict, dict]]] = {}
+    for r in rows:
+        e2 = ref.get(r["seed"])
+        if r["experiment"].split()[0] in FEDERATED and e2 is not None and r.get("n_test") == e2.get("n_test"):
+            pairs.setdefault(r["experiment"], []).append((r, e2))
+    out = []
+    for name, ps in pairs.items():
+        diffs = {"experiment": name, "seeds": len(ps)}
+        for key, _ in PAIRED:
+            d = [a[key] - b[key] for a, b in ps if a.get(key) is not None and b.get(key) is not None]
+            diffs[key] = ((float(sum(d) / len(d)), float(statistics.stdev(d)) if len(d) > 1 else None) if d
+                          else (None, None))
+        out.append(diffs)
+    return out
+
+
+def paired_table(rows: list[dict]) -> list[str]:
+    """`paired_differences` as a report section; empty without a centralised arm and a federated one."""
+    diffs = paired_differences(rows)
+    if not diffs:
+        return []
+    lines = ["## Federated minus centralised, paired by seed", "",
+             "Each federated arm on E2's cohort (E3\u2013E5, E7, E9\u2013E11) minus E2, seed by seed: mean \u00b1 SD "
+             "of the differences. "
+             "Every seed tests the same patients, so the SD shows how much training varies, not how much the "
+             "test set could. Higher is better for AUROC, AUPRC and worst-hospital AUROC, lower for Brier and ECE; "
+             "a calibration slope of 1 and calibration in the large (the calibration intercept with the slope "
+             "fixed at 1) of 0 are ideal. An arm a hospital's policy left a hospital out of is tested on fewer "
+             "patients and isn't paired.", "",
+             "| Arm minus E2 | seeds | AUROC | AUPRC | worst-hospital AUROC | cal. slope | cal. in the large | "
+             "Brier | ECE |",
+             "|---|---|---|---|---|---|---|---|---|"]
+    for d in diffs:
+        lines.append(f"| {d['experiment']} | {d['seeds']} | "
+                     + " | ".join(_pm(d[key], nd, sign="+") for key, nd in PAIRED) + " |")
     return lines
 
 
@@ -485,6 +536,9 @@ def report(out: dict) -> str:
               "E12 trains on pooled DP synthetic data (one release per hospital at the same epsilon as E7), "
               "so compare it with E7 at equal epsilon and with E2. "
               "Figures: `figures/privacy_utility.svg`, `figures/arms.svg`, `figures/reliability.svg`."]
+    paired = paired_table(out["rows"])
+    if paired:
+        lines += ["", *paired]
     if "e8" in out:
         e8 = out["e8"]
         lines += ["", "## E8: harmonisation faults vs the DQ gate (evaluated on clean hospitals only)", "",
