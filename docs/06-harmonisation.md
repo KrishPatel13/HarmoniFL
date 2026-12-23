@@ -99,7 +99,7 @@ Not done: the guide also writes each of several races to OBSERVATION, a table th
 
 ## Real eICU staging (`network.build_network_from_eicu`)
 
-For credentialed eICU-CRD on your own machine: the large tables are staged to Parquet keeping only the 11 in-scope labs, the window −1440 to +2880 minutes around ICU admission, and hourly medians of the 5-minute vitals. Then one OMOP database is built per hospital with at least `--min-stays` stays (500 by default in the runbook). See the [runbook](12-real-eicu-runbook.md).
+For credentialed eICU-CRD on your own machine: the large tables are staged to Parquet keeping only the 11 in-scope labs, the window −1440 to +2880 minutes around ICU admission, and each 5-minute vital labelled with its hour. Then one OMOP database is built per hospital with at least `--min-stays` stays (500 by default in the runbook), from that hospital's hourly medians of the vitals, so memory follows the largest hospital rather than the whole table. See the [runbook](12-real-eicu-runbook.md).
 
 ## How harmonisation quality is measured
 

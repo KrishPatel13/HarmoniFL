@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 
 import duckdb
+import pandas as pd
 
 from harmonifl import network, synth
 from harmonifl.adapters import eicu
@@ -57,6 +58,31 @@ def test_staging_spills_inside_the_output_folder(tables, tmp_path, monkeypatch):
     network.build_network_from_eicu(tmp_path / "eicu", tmp_path / "out" / "network", min_stays=1)
     (spill,), = connections[0].execute("SELECT current_setting('temp_directory')").fetchall()
     assert pathlib.Path(spill) == tmp_path / "out" / "network" / "staging" / "tmp"
+
+
+def test_hourly_vital_medians_are_taken_per_hospital(tmp_path):
+    """Staging copies vitalPeriodic's in-window rows unaggregated, so its memory doesn't grow with the table; each
+    hospital's OMOP vitals are still the hourly medians of its own 5-minute rows."""
+    t = synth.generate(synth.SynthConfig(regions={"Midwest": 2}, n_unknown_region=0, stays_per_hospital=(40, 60),
+                                         vital_interval_min=5, seed=3))
+    synth.write_eicu_tables(t, tmp_path / "eicu")
+    infos = network.build_network_from_eicu(tmp_path / "eicu", tmp_path / "net", min_stays=1)
+    vp = t["vitalPeriodic"]
+    vp = vp[vp.observationoffset.between(-1440, 2880)].assign(observationoffset=lambda d: d.observationoffset // 60 * 60)
+    staged = tmp_path / "net" / "staging" / "vitalPeriodic.parquet"
+    assert duckdb.connect().execute(f"SELECT count(*) FROM '{staged}'").fetchone() == (len(vp),)
+    hourly = vp.groupby(["patientunitstayid", "observationoffset"])[eicu.VITAL_PERIODIC].median().reset_index()
+    expected = hourly.melt(id_vars=["patientunitstayid", "observationoffset"], var_name="col").dropna()
+    assert expected.groupby(["patientunitstayid", "observationoffset"]).size().max() > 1  # several vitals an hour
+    names = ", ".join(f"'{c}'" for c in eicu.VITAL_PERIODIC)
+    got = pd.concat([duckdb.connect(i.db_path, read_only=True).execute(
+        "SELECT m.visit_detail_id AS patientunitstayid, m.measurement_source_value AS col, m.value_as_number AS value, "
+        "m.measurement_datetime - d.visit_detail_start_datetime AS since FROM measurement m JOIN visit_detail d "
+        f"USING (visit_detail_id) WHERE m.measurement_source_value IN ({names})").df() for i in infos])
+    got["observationoffset"] = (got.pop("since").dt.total_seconds() // 60).astype(int)
+    key = ["patientunitstayid", "observationoffset", "col"]
+    got, expected = (d.sort_values(key).reset_index(drop=True)[[*key, "value"]] for d in (got, expected))
+    pd.testing.assert_frame_equal(got, expected, check_dtype=False)
 
 
 def _runner(tmp_path):

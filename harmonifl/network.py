@@ -92,9 +92,11 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
         # Only the study's lab panel is in scope; other lab names never enter the OMOP node.
         "lab": f"SELECT patientunitstayid, labresultoffset, labname, labresult, labmeasurenamesystem "
                f"FROM {src('lab')} WHERE labresultoffset {window} AND labname IN ({labs})",
-        # eICU stores 5-minute vitals; hourly medians keep full-database staging laptop-sized.
-        "vitalPeriodic": f"SELECT patientunitstayid, (observationoffset // 60) * 60 AS observationoffset, {hourly} "
-                         f"FROM {src('vitalPeriodic')} WHERE observationoffset {window} GROUP BY 1, 2",
+        # eICU stores 5-minute vitals. Staging only labels each row with its hour, a streaming copy; the hourly
+        # medians are taken per hospital below, because over the whole table they need memory in proportion to
+        # it (docs/12, full-size rehearsal).
+        "vitalPeriodic": f"SELECT patientunitstayid, (observationoffset // 60) * 60 AS observationoffset, "
+                         f"{', '.join(eicu.VITAL_PERIODIC)} FROM {src('vitalPeriodic')} WHERE observationoffset {window}",
         "vitalAperiodic": f"SELECT patientunitstayid, observationoffset, "
                           f"{', '.join(eicu.VITAL_APERIODIC)} FROM {src('vitalAperiodic')} "
                           f"WHERE observationoffset {window}",
@@ -112,8 +114,10 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
         stays = f"(SELECT patientunitstayid FROM '{stage / 'patient.parquet'}' WHERE hospitalid = {hid})"
         tables = {"hospital": q(f"SELECT * FROM '{stage / 'hospital.parquet'}' WHERE hospitalid = {hid}"),
                   "patient": q(f"SELECT * FROM '{stage / 'patient.parquet'}' WHERE hospitalid = {hid}")}
-        for name in ("lab", "vitalPeriodic", "vitalAperiodic"):
+        for name in ("lab", "vitalAperiodic"):
             tables[name] = q(f"SELECT * FROM '{stage / (name + '.parquet')}' WHERE patientunitstayid IN {stays}")
+        tables["vitalPeriodic"] = q(f"SELECT patientunitstayid, observationoffset, {hourly} FROM "
+                                    f"'{stage / 'vitalPeriodic.parquet'}' WHERE patientunitstayid IN {stays} GROUP BY 1, 2")
         for df in tables.values():
             df.columns = [c.lower() for c in df.columns]
         h = tables["hospital"].iloc[0]
