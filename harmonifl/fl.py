@@ -391,9 +391,13 @@ def federated_recalibrate(nodes: list[Node], res: RunResult, iters: int = 15,
     fixes calibration-in-the-large. slope=True gives full Platt scaling.
     Each hospital sends 5 numbers per iteration (gradient and Hessian sums), summed with secure
     aggregation inside each group, so no hospital's predictions or labels leave it. Not DP.
+    A model that is far off can make a Newton step overshoot into predictions saturated at 0 or 1,
+    where the Hessian is almost 0 and the next step is huge; so a step that leaves the bracket of
+    intercepts already seen to be too low and too high is replaced by bisection of that bracket.
     """
     groups = make_groups(nodes, res.cfg) if res.cfg.mode != "central" else {"all": nodes}
     a, c = 1.0, 0.0
+    lo, hi = -np.inf, np.inf
     for it in range(iters):
         total = np.zeros(5)
         for gname, members in groups.items():
@@ -411,7 +415,12 @@ def federated_recalibrate(nodes: list[Node], res: RunResult, iters: int = 15,
             step = np.linalg.solve(H, total[:2])
             a, c = a - step[0], c - step[1]
         else:
-            c -= total[1] / (total[4] + 1e-6)
+            if total[1] < 0:  # fewer predicted than observed deaths: the intercept must rise
+                lo = c
+            else:
+                hi = c
+            newton = c - total[1] / (total[4] + 1e-6)
+            c = newton if lo <= newton <= hi else (lo + hi) / 2
     return float(a), float(c)
 
 

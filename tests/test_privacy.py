@@ -147,6 +147,28 @@ def test_intercept_only_recalibration_matches_observed_rate(nodes):
     assert p.mean() == pytest.approx(y.mean(), abs=1e-4)  # calibration-in-the-large on validation
 
 
+def test_intercept_recalibration_survives_newton_overshoot():
+    """Every predicted risk is under 5% but 10% died. Plain Newton steps overshoot to risks near 1, then
+    near 0, where the Hessian is almost 0 and the intercept runs off to -7e7 (E12 at eps=1 got -2e8)."""
+    from types import SimpleNamespace
+
+    import torch
+    from scipy.optimize import brentq
+    node = SimpleNamespace(id="h001", X={"val": torch.linspace(-9, -3, 100).reshape(-1, 1)},
+                           y={"val": (np.arange(100) >= 90).astype(np.float32)})
+    res = fl.RunResult(fl.FLConfig(mode="central"), np.array([1.0, 0.0]), 0)  # logit = the feature
+    z, y = fl._logits("logreg", res.weights, node.X["val"]), node.y["val"]
+    plain = 0.0
+    with np.errstate(over="ignore"):
+        for _ in range(15):  # the unguarded update
+            p = 1 / (1 + np.exp(-(z + plain)))
+            plain -= (p - y).sum() / ((p * (1 - p)).sum() + 1e-6)
+    assert abs(plain) > 1e6
+    a, c = fl.federated_recalibrate([node], res)
+    exact = brentq(lambda t: (1 / (1 + np.exp(-(z + t)))).sum() - y.sum(), -50, 50)
+    assert a == 1.0 and c == pytest.approx(exact, abs=1e-8)
+
+
 def test_site_intercepts_shrink_each_hospitals_calibration_gap(nodes):
     res = fl.run(nodes, fl.FLConfig(mode="hier", rounds=3, min_k=1, secagg="regional", lr=0.3))
     personal = fl.local_intercepts(nodes, res)
