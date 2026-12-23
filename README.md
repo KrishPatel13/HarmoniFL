@@ -57,7 +57,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 70 tests, ~2 min on a laptop
+pytest -q                                   # 72 tests, ~2 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
@@ -95,7 +95,7 @@ No GPU or cluster is needed.
 | Quality gate | `dq.py` | Conformance, completeness and plausibility checks plus a network reference check | `test_faults_fail_the_gate` |
 | Cohort | `cohort.py` | Adults, ICU ≥ 24 h, first stay per patient; first-24 h features; in-hospital death | `test_labels_match_ground_truth` |
 | Feasibility counts | `analytics.py` | Laplace counts, cells < 11 suppressed, ledger debit | demo |
-| Secure aggregation | `secagg.py` | Pairwise masking (X25519, HKDF, ChaCha20, fixed point mod 2⁶⁴), min-k rule; double masking with Shamir shares survives dropped hospitals (in process and over HTTP) | `test_secagg_sum_is_exact…`, `test_secagg_recovers_exact_sum_after_dropouts` |
+| Secure aggregation | `secagg.py` | Pairwise masking (X25519, HKDF, ChaCha20, fixed point mod 2⁶⁴), min-k rule; double masking with Shamir shares survives dropped hospitals (in process and over HTTP) | `test_secagg_sum_is_exact…`, `test_secagg_recovers_exact_sum_after_dropouts`, `test_secagg_random_…` |
 | Hierarchical FL | `fl.py` | local / central / flat / hier; HierFAVG; thin regions merged or kept; federated normalisation and recalibration; site intercepts | `test_hierarchy…equals_flat` |
 | Patient-level DP | `dp.py`, `fl.py` | Opacus DP-SGD per hospital, noise calibrated to target ε, RDP accounting | `test_dp_hits_target_epsilon` |
 | Ledger | `ledger.py` | Append-only, hash-chained JSONL; generates the privacy statement | `test_ledger_chain_detects_tampering` |
@@ -141,7 +141,7 @@ No GPU or cluster is needed.
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                70 tests (pytest)
+tests/                72 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)

@@ -7,7 +7,7 @@ from harmonifl import dp as dpmod
 from harmonifl import fl
 from harmonifl.audit import inversion, onerun
 from harmonifl.ledger import Ledger
-from harmonifl.secagg import (Client, ThinGroupError, decode, pairwise_masks, secure_sum, self_mask,
+from harmonifl.secagg import (Client, ThinGroupError, decode, encode, pairwise_masks, secure_sum, self_mask,
                               shamir_combine)
 
 
@@ -80,6 +80,44 @@ def test_sealed_shares_open_only_for_their_holder():
     for holder, context in ((c, b"ctx"), (b, b"other")):  # not c's share; not this context
         with pytest.raises(InvalidTag):
             holder.receive("a", a.enc_key, sealed["b"], context)
+
+
+def _random_round(rng, n, min_length=1):
+    """n hospitals with a random min_k, vector length, value range each, and dropouts (up to n - t)."""
+    min_k = int(rng.integers(1, n + 1))
+    t = max(n // 2 + 1, min_k)  # secure_sum's Shamir threshold
+    length = int(rng.integers(min_length, 3001))
+    xs = {f"h{i}": rng.uniform(-s, s, length) for i, s in enumerate(10.0 ** rng.uniform(-6, 9, n))}  # < MAX_ABS
+    dropped = [str(h) for h in rng.choice(list(xs), int(rng.integers(0, n - t + 1)), replace=False)]
+    return xs, min_k, dropped
+
+
+def test_secagg_random_rounds_equal_the_plain_sum():
+    rng = np.random.default_rng(3)
+    for trial, n in enumerate(list(range(1, 25)) * 2):  # every group size from 1 to 24, twice
+        xs, min_k, dropped = _random_round(rng, n)
+        alive = [x for h, x in xs.items() if h not in dropped]
+        case = f"trial {trial}: n={n}, min_k={min_k}, length={alive[0].size}, dropped={dropped}"
+        got = secure_sum(xs, b"rand%d" % trial, min_k=min_k, dropouts=dropped)
+        # the masks cancel exactly: bit for bit the survivors' unmasked fixed-point sum
+        exact = decode(np.sum([encode(x) for x in alive], axis=0, dtype=np.uint64))
+        np.testing.assert_array_equal(got, exact, err_msg=case)
+        # which is the plain sum up to rounding: 2**-25 per value in fixed point, plus float64's own
+        bound = len(alive) * (2.0 ** -25 + 2.0 ** -52 * np.sum(np.abs(alive), axis=0))
+        assert np.all(np.abs(got - np.sum(alive, axis=0)) <= bound), case
+
+
+def test_secagg_random_masked_vectors_hide_their_inputs():
+    rng = np.random.default_rng(4)
+    for trial, n in enumerate(range(1, 25)):
+        xs, min_k, dropped = _random_round(rng, n, min_length=500)
+        _, masked = secure_sum(xs, b"rand%d" % trial, min_k=min_k, dropouts=dropped, return_masked=True)
+        for h, m in masked.items():
+            case = f"trial {trial}: {h} of {n}"
+            assert np.all(m != encode(xs[h])), case  # no coordinate is left unmasked
+            r = np.corrcoef(decode(m), xs[h])[0, 1]
+            # the masks come from `secrets`: an independent vector exceeds 6 / sqrt(length) about 2e-9 of the time
+            assert abs(r) < 6 / np.sqrt(xs[h].size), f"{case}, r={r:.3f}"
 
 
 def test_hierarchy_with_one_regional_round_equals_flat(nodes, network, frames):

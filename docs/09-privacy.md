@@ -21,7 +21,8 @@ Pairwise masking, a simplified version of Bonawitz et al. (CCS 2017):
 Properties:
 
 - **Exact:** the masked sum equals the plain sum to about 1e-7 (`test_secagg_sum_is_exact…`), and E5 equals E4 to 1.6e-8.
-- **Masked vectors look random:** correlation between a masked vector and its input is about 0.
+- **Exact in random rounds:** in 48 random rounds (every group size from 1 to 24 twice, a random `min_k`, vectors of 1 to 3,000 values, each hospital's values uniform on ±s for its own s between 1e-6 and 1e9, and random dropouts up to n − t) the result is bit for bit the survivors' unmasked fixed-point sum, which is the plain sum to within 2^-25 per value (`test_secagg_random_rounds_equal_the_plain_sum`).
+- **Masked vectors look random:** correlation between a masked vector and its input is about 0. In 24 random rounds of the same kind (every group size once, vectors of at least 500 values), no coordinate of a masked vector equals its unmasked value, and the correlation stays below 6/√length (`test_secagg_random_masked_vectors_hide_their_inputs`). The masks come from fresh random keys on every run, so the correlation check has about a 2e-9 chance per vector of failing by chance.
 - **Thin groups:** `secure_sum` refuses groups smaller than `min_k` (`ThinGroupError`). With one hospital, the "sum" would be that hospital's update.
 - **Limits:** honest-but-curious aggregator only.
 

@@ -87,4 +87,5 @@ Documentation for every step, pushed to GitHub with 32 issues in six milestones.
 - E8 and E12 over 5 seeds ([results](results/e8_e12_5_seeds.md)). E8: in every seed the faulty sites shift calibration and the gate removes the shift, without improving ranking (#4). E12 on the small network: the tree synthesizer stays better calibrated and ranks slightly worse at ε = 3 and 8 (#18).
 - Intercept recalibration no longer diverges for a model whose risks are far off: a Newton step that leaves the bracket of intercepts already seen becomes a bisection. Before, seed 3 of E12 at ε = 1 scored AUROC 0.50 with both synthesizers.
 - A reliability diagram per arm (`figures/reliability.svg`): observed death rate against mean predicted risk in each decile of the pooled test set, from the same bins as the expected calibration error. Only the simulator draws it; nothing new leaves a hospital node.
-- 70 tests pass.
+- Randomised tests for secure aggregation: every group size from 1 to 24 with random thresholds, vector lengths, value ranges and dropouts. The sum is bit for bit the unmasked fixed-point sum, and no coordinate of a masked vector is left unmasked or correlates with its input. They catch two deliberate bugs the fixed tests missed: half of each mask left at zero, and truncating instead of rounding to fixed point (#10).
+- 72 tests pass.
