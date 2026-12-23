@@ -240,6 +240,33 @@ def test_node_count_draws_fresh_noise_whatever_seed_is_sent(network, tmp_path):
     assert first != second and seed0 not in (first, second)
 
 
+def test_node_evaluation_summary_withholds_small_counts(network, tmp_path):
+    """A node's evaluation summary gives its test split's size and death rate, which together give its numbers of
+    test deaths and survivors, only if those are each 0 or at least its policy's `min_cell`."""
+    info = network[0]
+    node = HospitalNode(info, None, tmp_path / "h.ledger.jsonl")
+    http = TestClient(create_app(node))
+    f = len(fl.FEATURES)
+    http.post("/v1/normalize", json={"mean": [0.0] * f, "std": [1.0] * f})
+    w = np.random.default_rng(0).normal(0, 0.3, f + 1).tolist()
+    y = node.node.y["test"]
+    n, deaths = len(y), int(y.sum())
+    assert 0 < deaths < 11 < n - deaths  # 1 to 3 test deaths per hospital on this network
+    for labels, min_cell, released in [
+            (y, 11, False),              # the default policy
+            (y, deaths + 1, False),      # one death short of min_cell
+            (y, deaths, True),           # deaths and survivors both at least min_cell
+            (1 - y, deaths + 1, False),  # many deaths, but one survivor short
+            (1 - y, deaths, True),
+            (0 * y, n, True),            # no deaths: a count of 0 may be released
+            (0 * y, n + 1, False)]:      # but not too few survivors
+        node.policy = Policy(hospital_id=str(info.hospital_id), min_cell=min_cell)
+        node.node.y["test"] = labels
+        got = http.post("/v1/evaluate", json={"weights": w, "model": "logreg"}).json()
+        assert (got["n"], got["prevalence"]) == ((n, labels.mean()) if released else (None, None))
+        assert ("auroc" in got) == (0 < labels.sum() < n)  # the metrics still leave
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))

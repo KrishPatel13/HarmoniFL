@@ -23,7 +23,7 @@ One JSON file per hospital, `NETWORK/policies/<hospital_id>.json`:
 | Field | Meaning | Enforced in |
 |---|---|---|
 | `participate` | Take part in studies at all | everything |
-| `min_cell` | Smallest count that may be released | feasibility counts, query answers |
+| `min_cell` | Smallest count that may be released | feasibility counts, query answers, a node's evaluation summary (test-set size and death rate) |
 | `count_epsilon_budget` | Total ε for count queries, across restarts (read back from the ledger) | feasibility counts, query answers |
 | `require_dp_training` | Refuse training runs without DP | training |
 | `max_training_epsilon` | Largest per-run ε accepted (`null` = any) | training |

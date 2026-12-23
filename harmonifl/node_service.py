@@ -2,7 +2,8 @@
 
 The node holds its own OMOP database and policy, and answers a small HTTP API. Nothing it
 returns is a patient row: every response is a pass/fail summary, a noisy count, an evaluation
-summary, or a *masked* vector for secure aggregation.
+summary (its test-set size and death rate only if no count under `min_cell` follows from them), or a
+*masked* vector for secure aggregation.
 
 Secure aggregation over the network (double masking, as in `secagg.py`), one context per sum:
 
@@ -103,8 +104,12 @@ class HospitalNode:
 
     def evaluate(self, weights: list[float], model: str) -> dict:
         self.policy.check_output("stats")
+        y = self.node.y["test"]
         p = fl.predict(model, np.asarray(weights), self.node.X["test"])
-        out = fl.summarize(self.node.y["test"], p)
+        out = fl.summarize(y, p)
+        deaths = int(y.sum())
+        if any(0 < c < self.policy.min_cell for c in (deaths, len(y) - deaths)):  # then the patients are fine too
+            out["n"] = out["prevalence"] = None  # together they give the deaths and survivors
         self.ledger.append("release", what="evaluation summary on the test split", policy_hash=self.policy.digest)
         return out
 

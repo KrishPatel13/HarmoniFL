@@ -45,7 +45,7 @@ harmonifl coordinate --nodes runs/net/nodes.json --out runs/net/run --epsilon 3
 | `POST /normalize` `{mean, std}` | ok | — |
 | `POST /train/setup` `{cfg}` | ok (the node calibrates its own DP noise) | — |
 | `GET /train/epsilon` | the epsilon this hospital has spent | — |
-| `POST /evaluate` `{weights, model}` | summary metrics on its test split | `stats` |
+| `POST /evaluate` `{weights, model}` | summary metrics on its test split; its size and death rate only if its test deaths and survivors are each 0 or at least `min_cell` | `stats` |
 | `POST /count` `{query}` | a stratified count at the detail its policy allows, with fresh noise (a seed in the request is ignored) | `counts`, count budget |
 
 Secure-aggregation operations (`op`): `dq_reference` (death-share counts), `norm_stats` (sums, sums of squares, counts), `train` (one local training step from the given weights, returned as `(w_i − w_g)·n, n`), `val_loss` (validation loss sum and count).
@@ -123,4 +123,4 @@ Every node writes its own ledger (default: next to its database, `*.ledger.jsonl
 - Mutual TLS has no revocation, and the CA's key isn't kept: replacing or adding a certificate means a new `pki init` and new certificates for everyone (issue #9). Hospitals can keep their own keys ([above](#each-hospitals-own-key)), but the demo script still lets `pki init` make them. `docker-compose.yml` still uses bearer tokens over plain HTTP.
 - Every node must answer at start-up, when the coordinator asks each for its id and region. A node that stops answering later is left out for good ([above](#secure-aggregation-over-http)); it can't rejoin the same study.
 - The coordinator is trusted to send the right group membership; nodes defend only against groups that are too small.
-- Evaluation summaries are per hospital (pooled AUROC would need individual predictions to leave).
+- Evaluation summaries are per hospital (pooled AUROC would need individual predictions to leave). Their metrics are exact fractions of the hospital's test counts, so they can give back the counts a node withholds ([known gaps](13-known-gaps.md#privacy-doc)).
