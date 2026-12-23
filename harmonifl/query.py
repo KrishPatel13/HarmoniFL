@@ -87,18 +87,20 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
 
 
 def federated_counts(dbs: dict[str, str], q: CountQuery, policies: dict[str, Policy],
-                     budgets: dict[str, CountBudget], ledger: Ledger, seed: int = 0) -> dict:
+                     budgets: dict[str, CountBudget], ledger: Ledger) -> dict:
     """Ask every hospital; sum the released cells. Refusals and suppressions are reported, not hidden.
+
+    Each hospital draws its noise from fresh operating-system randomness: with a seed anyone could
+    know, the noise could be subtracted.
 
     Cells are added only where hospitals used the same age-band width; hospitals that had to
     answer more coarsely are reported separately rather than forced onto a finer grid.
     """
-    rng = np.random.default_rng(seed)
     answers, refusals = {}, []
     for hid, db in sorted(dbs.items()):
         con = duckdb.connect(db, read_only=True)
         try:
-            answers[hid] = answer(con, q, policies[hid], budgets[hid], rng)
+            answers[hid] = answer(con, q, policies[hid], budgets[hid], np.random.default_rng())
             ledger.append("dp_count", node=hid, query="stratified_count", spec=q.to_dict(), epsilon=q.epsilon,
                           mechanism="Laplace", sensitivity=1, policy_hash=policies[hid].digest,
                           age_band_years=answers[hid]["age_band_years"],

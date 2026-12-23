@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from harmonifl import analytics, policy, query
-from harmonifl.cohort import CohortSpec
+from harmonifl.cohort import CohortSpec, cohort_sql
 from harmonifl.experiments import _policy_filter
 from harmonifl.fl import FLConfig
 from harmonifl.dp import DPConfig
@@ -109,3 +109,30 @@ def test_query_widens_age_bands_to_policy_and_suppresses_small_cells(network, tm
                                  Ledger(tmp_path / "q.jsonl"))
     assert len(out["refusals"]) == 1 and out["refusals"][0]["rule"] == "allowed_outputs"
     assert {c["sex"] for c in out["combined_by_age_band_width"]["no_age_band"]} <= {"male", "female_or_unknown"}
+
+
+def test_query_noise_is_fresh_for_every_answer(network, tmp_path):
+    dbs = {str(i.hospital_id): i.db_path for i in network}
+    pols = {h: Policy(hospital_id=h, min_cell=1) for h in dbs}
+    q = query.CountQuery(group_by=("age_band", "sex"), epsilon=0.1)
+    released = [query.federated_counts(dbs, q, pols, {h: CountBudget(p) for h, p in pols.items()},
+                                       Ledger(tmp_path / f"q{k}.jsonl"))["per_hospital"] for k in range(2)]
+    seed0, rng = {}, np.random.default_rng(0)  # the old release: one seed-0 stream over the sorted hospitals
+    for h in sorted(dbs):
+        con = duckdb.connect(dbs[h], read_only=True)
+        seed0[h] = query.answer(con, q, pols[h], CountBudget(pols[h]), rng)
+        con.close()
+    assert released[0] != released[1] and seed0 not in released
+
+
+def test_feasibility_noise_is_fresh_for_every_answer(network, tmp_path):
+    dbs = {str(i.hospital_id): i.db_path for i in network}
+    released = [analytics.feasibility(dbs, CohortSpec(), epsilon=0.1, ledger=Ledger(tmp_path / f"f{k}.jsonl"))
+                ["per_node"] for k in range(2)]
+    seed0, rng = {}, np.random.default_rng(0)  # the old release: one seed-0 stream over the hospitals in order
+    for h, db in dbs.items():
+        con = duckdb.connect(db, read_only=True)
+        true = con.execute(f"SELECT count(DISTINCT person_id) FROM ({cohort_sql(CohortSpec())})").fetchone()[0]
+        con.close()
+        seed0[h] = analytics.dp_count(true, 0.1, rng)
+    assert released[0] != released[1] and seed0 not in released

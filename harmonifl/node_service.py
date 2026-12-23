@@ -107,13 +107,13 @@ class HospitalNode:
         self.ledger.append("release", what="evaluation summary on the test split", policy_hash=self.policy.digest)
         return out
 
-    def count(self, q: dict, seed: int = 0) -> dict:
+    def count(self, q: dict) -> dict:
         cq = query.CountQuery(group_by=tuple(q.get("group_by", ())), age_band_years=q.get("age_band_years", 10),
                               epsilon=q.get("epsilon", 0.1))
         con = duckdb.connect(self.info.db_path, read_only=True)
-        try:
+        try:  # fresh randomness: a caller who chose the seed could subtract the noise
             out = query.answer(con, cq, self.policy, CountBudget.from_ledger(self.policy, self.ledger, self.id),
-                               np.random.default_rng(seed))
+                               np.random.default_rng())
         finally:
             con.close()
         self.ledger.append("dp_count", node=self.id, query="stratified_count", spec=cq.to_dict(), epsilon=cq.epsilon,
@@ -251,7 +251,7 @@ def create_app(node: HospitalNode, token: str | None = None) -> FastAPI:
     def count(body: dict, authorization: str | None = Header(None)):
         auth(authorization)
         try:
-            return node.count(body["query"], body.get("seed", 0))
+            return node.count(body["query"])
         except PolicyRefusal as e:
             refusal(e)
 

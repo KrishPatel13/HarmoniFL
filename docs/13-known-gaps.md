@@ -43,7 +43,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | A single-hospital group isn't protected by secure aggregation | Flagged as thin; merge or keep (E9) |
 | Normalisation statistics are secure-aggregated but not DP | Stated in the ledger |
 | Laplace counts use numpy's sampler | Not hardened against floating-point attacks |
-| Count noise comes from a seed anyone can know | `harmonifl query` and the feasibility counts (whose network total goes into `shareable_summary.md`) always seed their Laplace noise with 0, and a node's `/count` uses a seed sent in the request, so anyone with the code can subtract the noise: these counts are not yet differentially private. Each hospital should draw fresh randomness and ignore a caller's seed |
+| ~~Count noise comes from a seed anyone can know~~ | Fixed: each hospital draws fresh randomness for every count, and a node's `/count` ignores a caller's seed ([doc](09-privacy.md#federated-analytics-analyticspy)) |
+| DP-SGD noise comes from the run's seed | Each hospital's training noise is seeded with the run's seed, the round and the hospital's id. DP assumes the noise is secret, but whoever knows the seed can regenerate it; on the network that is the coordinator, which chooses the seed. So training is not yet DP against them. The seeding keeps results reproducible, and it is why the networked model equals the simulator's under DP |
 | Validation patients are not covered by DP | Round selection and recalibration use them without noise |
 | One-run audit uses input canaries and a pure-DP bound | Lower bounds are loose |
 | Cross-site patients can lose up to k·ε | Measured by `crosssite-check` on real eICU |

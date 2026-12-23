@@ -56,7 +56,7 @@ Each hospital:
 
 1. charges the query to its count budget (or refuses);
 2. widens the age bands to its own minimum if the request was finer ("widened from 5 to the hospital's minimum of 20 years");
-3. adds Laplace noise to every cell (each patient is in exactly one cell, so the table costs ε in total);
+3. adds Laplace noise to every cell (each patient is in exactly one cell, so the table costs ε in total), drawn from fresh randomness for every answer;
 4. suppresses cells below its `min_cell`;
 5. says which level it used and why.
 
@@ -69,4 +69,4 @@ The coordinator adds cells only between hospitals that answered at the same age-
 
 ## Tests
 
-`tests/test_policy_query.py`: validation and hashing, training refusals, the count budget surviving restarts, strictest-wins settings, suite filtering, policy-aware feasibility counts, and age-band widening with suppression.
+`tests/test_policy_query.py`: validation and hashing, training refusals, the count budget surviving restarts, strictest-wins settings, suite filtering, policy-aware feasibility counts, age-band widening with suppression, and fresh noise for every query answer and feasibility count.

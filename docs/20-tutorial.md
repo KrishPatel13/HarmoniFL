@@ -19,7 +19,7 @@ harmonifl --help
 ## 2. Run the tests
 
 ```bash
-pytest -q                               # 75 tests, about 2 minutes
+pytest -q                               # 78 tests, about 2 minutes
 pytest -q tests/test_policy_query.py    # one file
 ```
 
@@ -95,9 +95,7 @@ Each hospital counts its own patients by sex and by 10-year age band, or its own
 - `combined_by_age_band_width`: the cells added over the hospitals that answered at the same width. `10y` holds five hospitals; `20y` holds hospital 1, which widened the bands to its minimum of 20 years. A cell some hospital suppressed is missing that hospital's patients, so the sums are lower bounds.
 - `refusals`: empty this time.
 
-Run the same command again. Hospital 2 has now spent 0.1 of its 0.15, so it refuses: `"rule": "count_epsilon_budget", "reason": "spent 0.1 + 0.1 > budget 0.15"`. The others answer. Budgets are read back from the ledger, so a restart doesn't reset them.
-
-**Caution:** the noise is drawn from a fixed seed for now, so anyone with the code can remove it. These counts are not yet private ([docs/13](13-known-gaps.md#privacy-doc)).
+Run the same command again. Hospital 2 has now spent 0.1 of its 0.15, so it refuses: `"rule": "count_epsilon_budget", "reason": "spent 0.1 + 0.1 > budget 0.15"`. The others answer with new noise, so their counts change. Budgets are read back from the ledger, so a restart doesn't reset them.
 
 ## 7. Reading the ledger
 

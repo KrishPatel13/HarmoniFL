@@ -56,7 +56,7 @@ Trying several learning rates on private data multiplies the real privacy cost (
 
 ## Federated analytics (`analytics.py`)
 
-Feasibility counts get Laplace noise with scale 1/ε, and noisy counts below 11 are suppressed (the CMS small-cell rule). Every query is written to the ledger. Note: numpy's Laplace sampler is not hardened against floating-point attacks.
+Feasibility counts get Laplace noise with scale 1/ε, and noisy counts below 11 are suppressed (the CMS small-cell rule). Every query is written to the ledger. Each hospital draws the noise for every answer from fresh operating-system randomness, here and in the query layer, and a node's `/count` ignores any seed in the request: noise from a seed anyone could know could be subtracted (`test_query_noise_is_fresh…`, `test_feasibility_noise_is_fresh…`, `test_node_count_draws_fresh_noise…`). Note: numpy's Laplace sampler is not hardened against floating-point attacks.
 
 ## Privacy ledger (`ledger.py`)
 

@@ -1,7 +1,8 @@
 """Federated analytics before any training: DP feasibility counts with small-cell suppression.
 
 Each node answers the cohort-count question with Laplace noise (sensitivity 1 for a
-patient-level count) and suppresses small cells. Every answer debits the ledger. Note: numpy's
+patient-level count), drawn from fresh operating-system randomness so that it can't be
+predicted and subtracted, and suppresses small cells. Every answer debits the ledger. Note: numpy's
 Laplace sampler is not hardened against floating-point side channels (Mironov 2012); a
 production system would use a vetted DP library.
 """
@@ -21,14 +22,13 @@ def dp_count(true_count: int, epsilon: float, rng: np.random.Generator, suppress
 
 
 def feasibility(nodes: dict[str, str], spec: CohortSpec, epsilon: float, ledger: Ledger,
-                seed: int = 0, suppress_below: int = 11, policies: dict[str, Policy] | None = None,
+                suppress_below: int = 11, policies: dict[str, Policy] | None = None,
                 budgets: dict[str, CountBudget] | None = None) -> dict:
     """nodes: node id -> OMOP db path. Returns released per-node counts and the network total.
 
     With `policies`, each hospital applies its own smallest releasable count and charges the
     query to its count budget (`budgets`, created if not given); a refusal is reported, not hidden.
     """
-    rng = np.random.default_rng(seed)
     released, refusals = {}, []
     if policies is not None and budgets is None:
         budgets = {n: CountBudget.from_ledger(policies[n], ledger, n) for n in nodes}
@@ -46,7 +46,7 @@ def feasibility(nodes: dict[str, str], spec: CohortSpec, epsilon: float, ledger:
         con = duckdb.connect(db, read_only=True)
         true = con.execute(f"SELECT count(DISTINCT person_id) FROM ({cohort_sql(spec)})").fetchone()[0]
         con.close()
-        released[node_id] = dp_count(true, epsilon, rng, floor)
+        released[node_id] = dp_count(true, epsilon, np.random.default_rng(), floor)
         ledger.append("dp_count", node=node_id, query="cohort_size", spec=spec.to_dict(), epsilon=epsilon,
                       mechanism="Laplace", sensitivity=1, suppressed=released[node_id] is None,
                       **({"policy_hash": policies[node_id].digest} if policies is not None else {}))

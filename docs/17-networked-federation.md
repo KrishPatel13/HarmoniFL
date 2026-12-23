@@ -46,7 +46,7 @@ harmonifl coordinate --nodes runs/net/nodes.json --out runs/net/run --epsilon 3
 | `POST /train/setup` `{cfg}` | ok (the node calibrates its own DP noise) | — |
 | `GET /train/epsilon` | the epsilon this hospital has spent | — |
 | `POST /evaluate` `{weights, model}` | summary metrics on its test split | `stats` |
-| `POST /count` `{query}` | a stratified count at the detail its policy allows | `counts`, count budget |
+| `POST /count` `{query}` | a stratified count at the detail its policy allows, with fresh noise (a seed in the request is ignored) | `counts`, count budget |
 
 Secure-aggregation operations (`op`): `dq_reference` (death-share counts), `norm_stats` (sums, sums of squares, counts), `train` (one local training step from the given weights, returned as `(w_i − w_g)·n, n`), `val_loss` (validation loss sum and count).
 

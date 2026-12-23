@@ -7,17 +7,18 @@ import sys
 import threading
 import time
 
+import duckdb
 import httpx
 import numpy as np
 import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from harmonifl import cli, coordinator, fl, pki
+from harmonifl import cli, coordinator, fl, pki, query
 from harmonifl.dp import DPConfig
 from harmonifl.ledger import Ledger
 from harmonifl.node_service import HospitalNode, create_app
-from harmonifl.policy import Policy
+from harmonifl.policy import CountBudget, Policy
 
 
 def _clients(network, tmp_path, policies=None, token=None):
@@ -130,6 +131,19 @@ def test_node_policy_refuses_training_above_its_epsilon(network, tmp_path):
         coordinator.run(_clients(network, tmp_path, strict), cfg, log=lambda *_: None)
     entries = Ledger(tmp_path / f"h{network[0].hospital_id}.ledger.jsonl").entries()
     assert any(e["kind"] == "refusal" and e["rule"] == "max_training_epsilon" for e in entries)
+
+
+def test_node_count_draws_fresh_noise_whatever_seed_is_sent(network, tmp_path):
+    info = network[0]
+    pol = Policy(hospital_id=str(info.hospital_id), min_cell=1)
+    http = TestClient(create_app(HospitalNode(info, pol, tmp_path / "h.ledger.jsonl")))
+    body = {"query": {"group_by": ["age_band", "sex"], "epsilon": 0.1}, "seed": 0}
+    first, second = (http.post("/v1/count", json=body).json()["cells"] for _ in range(2))
+    con = duckdb.connect(info.db_path, read_only=True)
+    q = query.CountQuery(group_by=("age_band", "sex"), epsilon=0.1)
+    seed0 = query.answer(con, q, pol, CountBudget(pol), np.random.default_rng(0))["cells"]  # the old answer to seed 0
+    con.close()
+    assert first != second and seed0 not in (first, second)
 
 
 def _free_port() -> int:

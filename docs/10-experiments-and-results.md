@@ -88,7 +88,7 @@ See [Privacy](09-privacy.md#audits-audit). Summary: with noise off the one-run a
 
 ## Checks behind the numbers
 
-- Results are identical across three separate processes (deterministic seeding).
+- Results are identical across three separate processes (deterministic seeding), except the feasibility counts, which get fresh noise in every run.
 - Hierarchical FedAvg with one regional round equals flat FedAvg.
 - DP ε matches Opacus' own accountant.
 - Federated recalibration matches scikit-learn to a relative 1e-3. Intercept recalibration finds the exact intercept even for a model whose risks are far off, where plain Newton steps diverge.
