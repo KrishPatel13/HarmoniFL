@@ -12,7 +12,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | No steward console | Privacy officers can't approve studies or browse the ledger in a UI | #11 |
 | ~~No per-hospital policy file~~ | Fixed in v0.8 ([docs/18](18-policy-and-query.md)) | Consent and code-level generalisation are Topic 2 (#16) |
 | ~~Bearer tokens, not mTLS~~ | Fixed: mutual TLS with a local CA ([docs/17](17-networked-federation.md#authentication-mutual-tls)) | — |
-| One local CA makes every key; no revocation | A hospital doesn't make its own key; replacing one certificate means new ones for everyone; the compose file still uses tokens | Signing requests, revocation (#9) |
+| ~~A hospital doesn't make its own key~~ | Fixed: each hospital and the coordinator can make its own key and send a signing request, which `pki init` signs without seeing the key ([docs/17](17-networked-federation.md#each-hospitals-own-key)) | — |
+| No revocation; the CA's key isn't kept | Replacing or adding one certificate means new ones for everyone; the compose file still uses tokens | Revocation, which needs a CA key that is kept somewhere (#9) |
 | ~~A node's certificate isn't checked against the hospital it reports~~ | Fixed: the coordinator takes each node's hospital from its certificate and stops the study on a mismatch, a changed certificate or one hospital answering twice ([docs/17](17-networked-federation.md#authentication-mutual-tls)) | — |
 | In-process orchestration, not Flower | Not a standard framework | Stretch (#21) |
 
@@ -49,6 +50,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | ~~DP-SGD noise comes from the run's seed~~ | Fixed: a hospital node seeds its Poisson sampling and noise with fresh operating-system randomness for every training request, never with the coordinator's seed; only the simulator keeps seeded noise, for reproducible numbers ([doc](09-privacy.md#patient-level-differential-privacy-dppy-flpy)) |
 | ~~A node's DP-SGD noise comes from a 32-bit seed~~ | Fixed: torch keeps only 32 bits of a seed, so all 2^32 could be tried; a node now fills all 624 words of the generator's state (19,968 bits) from the operating system for every training request ([doc](09-privacy.md#patient-level-differential-privacy-dppy-flpy)) |
 | DP-SGD noise uses torch's ordinary generator | The Mersenne Twister isn't cryptographically secure: 624 consecutive raw outputs give away its state, though an update shows only clipped gradient sums plus noise. Its Gaussian sampler isn't hardened against floating-point attacks. Opacus' `secure_mode` fixes both but needs `torchcsprng`, which isn't installed |
+| A node's evaluation summary gives its test-set size and death rate in plain view | The coordinator learns each hospital's exact number of test deaths (1 to 9 on the demo network), below the policy's `min_cell`, a count the gate and `share.py` would withhold; the coordinator's report uses only AUROC |
 | Validation patients are not covered by DP | Round selection and recalibration use them without noise |
 | One-run audit uses input canaries and a pure-DP bound | Lower bounds are loose |
 | Cross-site patients can lose up to k·ε | Measured by `crosssite-check` on real eICU |
@@ -61,7 +63,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | Calibration slope about 0.75 on synthetic data | About 3 deaths per feature; full Platt recalibration overfit (test slope 0.90 → 0.74), so intercept-only is the default |
 | Only 3 seeds in the demo | Use 5+ for the report |
 | Simple first-24-hour summary features | No trends |
-| The reliability diagram needs every hospital's test predictions in one place | Only the simulator draws it ([docs/10](10-experiments-and-results.md)); the networked coordinator gets per-hospital summaries and draws none. A federated version would secure-aggregate per-bin sums over fixed risk bins, since deciles of predicted risk need the pooled predictions |
+| The reliability diagram needs every hospital's test predictions in one place | Only the simulator draws it ([docs/10](10-experiments-and-results.md)); the networked coordinator gets per-hospital summaries and draws none. A federated version would secure-aggregate per-bin sums over fixed risk bins, since deciles of predicted risk need the pooled predictions. Holding each bin's patients, deaths and survivors to the 11-count minimum would hide every bin on the demo network (257 test patients and 21 deaths in all), so the bins would need DP noise with an ε of their own |
 | E12's synthesizers treat measurements as independent given the outcome | The class-conditional one also ignores correlations within a measurement. The tree one keeps those and is better calibrated without noise and at ε = 3 and 8, but on the small network over 5 seeds it ranks slightly worse at ε = 3 and 8 and has the worst single runs ([docs/19](19-synthetic-vs-federated.md#tree-vs-class-conditional-synthesizer-small-synthetic-network-5-seeds)). Calibration is poor with either. The tree is fixed by hand, and MST's private tree choice and Private-PGM step are not implemented (#18) |
 
 ## Decision support ([doc](11-cds-hooks.md))

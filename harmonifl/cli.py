@@ -57,6 +57,13 @@ def main(argv: list[str] | None = None) -> None:
     pk_init.add_argument("--network", required=True, help="a network directory with registry.json")
     pk_init.add_argument("--out", required=True)
     pk_init.add_argument("--hosts", default=",".join(pki.HOSTS), help="names the node certificates are valid for")
+    pk_init.add_argument("--requests", default=None, help="signing requests from `pki request`: each one found is "
+                                                          "signed, and its sender keeps its own key")
+    pk_req = pk_sub.add_parser("request", help="make your own key and a signing request for `pki init`")
+    who = pk_req.add_mutually_exclusive_group(required=True)
+    who.add_argument("--hospital", type=int, help="the hospital you run")
+    who.add_argument("--coordinator", action="store_true", help="you run the coordinator")
+    pk_req.add_argument("--out", required=True, help="where your key stays")
     nd = sub.add_parser("node", help="run one hospital as a separate HTTP service")
     nd_sub = nd.add_subparsers(dest="node_cmd", required=True)
     ns = nd_sub.add_parser("serve")
@@ -143,10 +150,17 @@ def main(argv: list[str] | None = None) -> None:
                                     stays_per_hospital=(200, 350))
         infos = build_network(synth.generate(cfg), pathlib.Path(a.out) / "network")
         print(f"built {len(infos)} synthetic hospitals under {a.out}/network")
+    elif a.cmd == "pki" and a.pki_cmd == "request":
+        name = "coordinator" if a.coordinator else f"hospital-{a.hospital}"
+        fp = pki.request(a.out, name)
+        print(f"wrote {a.out}/{name}.key (keep it) and {a.out}/{name}.csr (send it to whoever runs `pki init`); "
+              f"key fingerprint sha256:{fp}")
     elif a.cmd == "pki":
         from .network import load_registry
         ids = [i.hospital_id for i in load_registry(a.network)]
-        pki.init(a.out, ids, tuple(h for h in a.hosts.split(",") if h))
+        signed = pki.init(a.out, ids, tuple(h for h in a.hosts.split(",") if h), a.requests)
+        for name, fp in signed.items():
+            print(f"signed {name}'s own key, fingerprint sha256:{fp}: check it with {name} before sending the certificate")
         print(f"wrote a CA, {len(ids)} hospital certificates and a coordinator certificate under {a.out}")
     elif a.cmd == "node":
         import os

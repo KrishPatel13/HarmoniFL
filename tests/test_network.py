@@ -1,7 +1,9 @@
 import json
 import pathlib
 import random
+import re
 import secrets
+import shutil
 import socket
 import ssl
 import subprocess
@@ -14,6 +16,10 @@ import httpx
 import numpy as np
 import pytest
 import uvicorn
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 from fastapi.testclient import TestClient
 
 from harmonifl import cli, coordinator, fl, pki, query
@@ -349,3 +355,89 @@ def test_coordinator_accepts_a_node_only_as_the_hospital_its_certificate_names(n
             p.terminate()
         for p in procs:
             p.wait()
+
+
+def _public(pem_or_key) -> bytes:
+    key = pem_or_key.public_key()
+    return key.public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+def test_each_hospital_can_keep_its_own_key_and_send_only_a_signing_request(network, tmp_path, capsys):
+    """A hospital and the coordinator make their own keys and send only signing requests. `pki init` signs those
+    keys without seeing them, shows the same fingerprints the senders were shown, and makes keys only for the
+    others; a real node process then serves mutual TLS with its own key, and the coordinator talks to it with its own."""
+    a, b = network[:2]
+    net_dir, name = pathlib.Path(a.db_path).parents[1], f"hospital-{a.hospital_id}"
+    cli.main(["pki", "request", "--hospital", str(a.hospital_id), "--out", str(tmp_path / "at-a")])
+    cli.main(["pki", "request", "--coordinator", "--out", str(tmp_path / "at-coordinator")])
+    told = re.findall(r"sha256:(\w+)", capsys.readouterr().out)  # what each sender reads out
+    (tmp_path / "requests").mkdir()
+    for csr in (tmp_path / "at-a" / f"{name}.csr", tmp_path / "at-coordinator" / "coordinator.csr"):
+        shutil.copy(csr, tmp_path / "requests")
+    pk = tmp_path / "pki"
+    cli.main(["pki", "init", "--network", str(net_dir), "--out", str(pk), "--requests", str(tmp_path / "requests")])
+    assert re.findall(r"sha256:(\w+)", capsys.readouterr().out) == told
+    assert not (pk / f"{name}.key").exists() and not (pk / "coordinator.key").exists()  # never left their owners
+    assert (pk / f"hospital-{b.hospital_id}.key").exists()  # no request from b: made here, as without --requests
+    for stem, home in ((name, "at-a"), ("coordinator", "at-coordinator")):
+        cert = x509.load_pem_x509_certificate((pk / f"{stem}.pem").read_bytes())
+        key = serialization.load_pem_private_key((tmp_path / home / f"{stem}.key").read_bytes(), None)
+        assert _public(cert) == _public(key) and (tmp_path / home / f"{stem}.key").stat().st_mode & 0o077 == 0
+
+    port = _free_port()
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "harmonifl.cli", "node", "serve", "--network", str(net_dir), "--hospital",
+         str(a.hospital_id), "--port", str(port), "--ledger", str(tmp_path / "a.jsonl"), "--tls-cert",
+         str(pk / f"{name}.pem"), "--tls-key", str(tmp_path / "at-a" / f"{name}.key"), "--tls-ca", str(pk / "ca.pem")])
+    try:
+        (tmp_path / "nodes.json").write_text(json.dumps([{"url": f"https://127.0.0.1:{port}", "ca": "pki/ca.pem",
+                                                          "cert": "pki/coordinator.pem",
+                                                          "key": "at-coordinator/coordinator.key"}]))
+        client = coordinator.load_nodes(tmp_path / "nodes.json")[0]
+        for _ in range(600):
+            try:
+                info = client.get("/info")
+                break
+            except httpx.TransportError:
+                time.sleep(0.1)
+        assert info["hospital_id"] == client.hospital == a.hospital_id
+        client.http.close()
+    finally:
+        proc.terminate()
+        proc.wait()
+
+
+def test_pki_signs_only_sound_requests_and_decides_what_each_certificate_may_do(network, tmp_path):
+    """A request filed under another hospital's name, with a broken signature or with another kind of key stops
+    `init` before it writes anything. A request asking for a CA or a client certificate gets neither: the CA
+    takes only the key from it, so a hospital still can't call another hospital's node."""
+    ids = [i.hospital_id for i in network]
+    last, first = f"hospital-{ids[-1]}", f"hospital-{ids[0]}"  # the last is issued after every other hospital
+
+    def csr_for(subject, key=None, *extensions):
+        builder = x509.CertificateSigningRequestBuilder().subject_name(
+            x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, subject)]))
+        for ext, critical in extensions:
+            builder = builder.add_extension(ext, critical=critical)
+        return builder.sign(key or ec.generate_private_key(ec.SECP256R1()), hashes.SHA256())
+
+    def init_with(csr, tag):  # `csr` filed as the last hospital's request
+        (tmp_path / f"req-{tag}").mkdir()
+        (tmp_path / f"req-{tag}" / f"{last}.csr").write_bytes(csr.public_bytes(serialization.Encoding.PEM))
+        pki.init(tmp_path / f"pki-{tag}", ids, requests=tmp_path / f"req-{tag}")
+        return tmp_path / f"pki-{tag}"
+
+    good = csr_for(last).public_bytes(serialization.Encoding.DER)
+    broken = x509.load_der_x509_csr(good[:-1] + bytes([good[-1] ^ 1]))  # last byte of the signature flipped
+    for tag, csr, why in (("other name", csr_for(first), f"is for 'CN={first}', not {last}"),
+                          ("broken", broken, "signature doesn't match"),
+                          ("P-384", csr_for(last, ec.generate_private_key(ec.SECP384R1())), "uses P-256 keys")):
+        with pytest.raises(SystemExit, match=why):
+            init_with(csr, tag)
+        assert list((tmp_path / f"pki-{tag}").iterdir()) == []  # nothing written, for any hospital
+
+    out = init_with(csr_for(last, None, (x509.BasicConstraints(ca=True, path_length=None), True),
+                            (x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), False)), "greedy")
+    cert = x509.load_pem_x509_certificate((out / f"{last}.pem").read_bytes())
+    assert cert.extensions.get_extension_for_class(x509.BasicConstraints).value.ca is False
+    assert list(cert.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value) == [ExtendedKeyUsageOID.SERVER_AUTH]

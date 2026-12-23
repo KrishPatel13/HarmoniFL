@@ -78,8 +78,8 @@ Nodes refuse:
 | File | What it is | Allowed use |
 |---|---|---|
 | `ca.pem` | The network CA's certificate; its private key is never written, so nobody can issue more | Signs the others |
-| `hospital-<id>.pem`, `.key` | One per hospital node, valid for the names in `--hosts` (default `localhost`, `127.0.0.1`) | TLS server only |
-| `coordinator.pem`, `.key` | The coordinator | TLS client only |
+| `hospital-<id>.pem`, `.key` | One per hospital node, valid for the names in `--hosts` (default `localhost`, `127.0.0.1`); no `.key` for a hospital that sent a [signing request](#each-hospitals-own-key) | TLS server only |
+| `coordinator.pem`, `.key` | The coordinator; no `.key` if it sent a signing request | TLS client only |
 
 A node started with `--tls-cert`, `--tls-key` and `--tls-ca` serves HTTPS and completes a connection only for a client certificate the CA signed for client use. Only the coordinator's certificate is one, so another hospital can't call a node, even with its own certificate. The coordinator, given `ca`, `cert` and `key` in `nodes.json`, accepts a node only if the node's certificate comes from the same CA and names the host it dialled. Both ends are authenticated and the traffic is encrypted, so someone on the network between them can't read or change what they send (model weights, evaluation summaries, counts, normalisation statistics) or pose as either end.
 
@@ -88,6 +88,21 @@ Every node certificate is valid for the same host names, so the CA and the host 
 `test_nodes_over_mutual_tls_answer_only_the_coordinator` starts three real `harmonifl node serve` processes with TLS. A study over HTTPS gives the simulator's model, and the nodes drop a caller with no certificate, with a certificate from another CA, or with a hospital's own certificate; a coordinator from another network refuses the node. The three TLS flags go together: giving only some of them is an error, never a silent plain-HTTP node. A bearer token still works on top of TLS (the demo uses both). Private keys are written unencrypted, readable only by their owner.
 
 `test_coordinator_accepts_a_node_only_as_the_hospital_its_certificate_names` serves one hospital with another hospital's certificate. TLS accepts it; the coordinator refuses it before any node has released anything. The test also points a client at another hospital's node partway through, lists one hospital twice, and gives a plain-HTTP node an entry with `ca`: each stops the coordinator.
+
+### Each hospital's own key
+
+Plain `pki init` makes every key, so whoever runs it holds every hospital's private key. Instead, each hospital, and the coordinator, can make its own key and send only a certificate signing request:
+
+```bash
+harmonifl pki request --hospital 1 --out keys         # at hospital 1: keys/hospital-1.key never leaves
+harmonifl pki request --coordinator --out keys        # at the coordinator
+# collect only the .csr files in one folder, then whoever runs the CA:
+harmonifl pki init --network runs/net/network --out runs/net/pki --requests requests
+```
+
+Both commands print the key's SHA-256 fingerprint. Before sending a certificate back, whoever ran `init` compares it with the sender over another channel (a phone call), so a request swapped on the way gets no certificate. `init` checks every request before it writes anything: a broken signature, a name other than its file's (`hospital-1.csr` must ask for `hospital-1`) or a key that isn't P-256 stops it. It takes only the key from a request. The use (server for a node, client for the coordinator) and the host names are the CA's choice, so a hospital can't ask for a client certificate, which would let it call other nodes, or for a CA of its own. Anyone without a request gets a key made by `init`, as before. The node then serves with its own key (`--tls-key keys/hospital-1.key --tls-cert runs/net/pki/hospital-1.pem`), and the coordinator's entries in `nodes.json` name its own `key`.
+
+`test_each_hospital_can_keep_its_own_key_and_send_only_a_signing_request` makes a hospital's and the coordinator's keys with `pki request`, signs both requests, checks that neither key reached the CA's folder and that `init` shows the same fingerprints, then runs that hospital as a real `harmonifl node serve` process with its own key: the coordinator, with its own key, reaches it over mutual TLS as that hospital. `test_pki_signs_only_sound_requests_and_decides_what_each_certificate_may_do` files a request with another hospital's name, one with a broken signature and one with a P-384 key, each under the last hospital so that a check made while writing would leave the others' files behind: each stops `init` with nothing written. A request asking for a CA and a client certificate gets a server-only certificate that isn't a CA.
 
 ## Same answer as the simulator
 
@@ -105,7 +120,7 @@ Every node writes its own ledger (default: next to its database, `*.ledger.jsonl
 
 ## Limits
 
-- Mutual TLS uses one local CA that makes every key (a real hospital would make its own key and send a signing request) and has no revocation: replacing a certificate means a new `pki init` for everyone (issue #9). `docker-compose.yml` still uses bearer tokens over plain HTTP.
+- Mutual TLS has no revocation, and the CA's key isn't kept: replacing or adding a certificate means a new `pki init` and new certificates for everyone (issue #9). Hospitals can keep their own keys ([above](#each-hospitals-own-key)), but the demo script still lets `pki init` make them. `docker-compose.yml` still uses bearer tokens over plain HTTP.
 - Every node must answer at start-up, when the coordinator asks each for its id and region. A node that stops answering later is left out for good ([above](#secure-aggregation-over-http)); it can't rejoin the same study.
 - The coordinator is trusted to send the right group membership; nodes defend only against groups that are too small.
 - Evaluation summaries are per hospital (pooled AUROC would need individual predictions to leave).
