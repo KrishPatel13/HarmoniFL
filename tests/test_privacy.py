@@ -201,8 +201,34 @@ def test_one_run_bound_and_no_noise_power(nodes):
     cfg = fl.FLConfig(mode="local", model="mlp", rounds=60, lr=1.0, select_best=False)
     loud = onerun.run(nodes, fl.FLConfig(**{**cfg.__dict__, "dp": dpmod.DPConfig(noise_multiplier=0.0)}))
     quiet = onerun.run(nodes, fl.FLConfig(**{**cfg.__dict__, "dp": dpmod.DPConfig(epsilon=1.0)}))
+    assert loud["eps_lower_bound"] > 1.0  # 500 canaries of +/-4 found 0.43 here
     assert loud["eps_lower_bound"] > quiet["eps_lower_bound"]
     assert not quiet["violation"]
+    assert quiet["delta"] == dpmod.DPConfig().delta  # the bound is for the delta DP-SGD claims
+    wide = onerun.run(nodes, fl.FLConfig(**{**cfg.__dict__, "dp": dpmod.DPConfig(noise_multiplier=0.0, delta=0.01)}))
+    assert wide["correct"] == loud["correct"] and wide["eps_lower_bound"] < loud["eps_lower_bound"]
+
+
+def test_one_run_bound_holds_for_approximate_dp():
+    """With delta > 0 a mechanism may get more guesses right than the pure-DP binomial allows."""
+    eps, delta, m = 1.0, 0.05, 100
+    # Each canary's bit comes out exactly with probability delta, else by randomised response: (eps, delta)-DP.
+    q = 1 / (1 + np.exp(-eps))
+    f = lambda v: stats.binom.sf(v - 1, m, q)  # noqa: E731  P[Binomial(m, q) >= v]
+    for v in (40, 70, 81, 100):  # Corollary 5.4 as the paper states it, i up to m
+        corollary_5_4 = f(v) + 2 * m * delta * max((f(v - i) - f(v)) / i for i in range(1, m + 1))
+        assert onerun.p_value(v, m, m, eps, delta) == pytest.approx(corollary_5_4, rel=1e-12)
+    p_right = delta + (1 - delta) * q
+    pmf = stats.binom.pmf(np.arange(m + 1), m, p_right)  # number of right guesses, all m canaries guessed
+
+    def false_alarm(bound) -> float:  # exact chance that the bound claims more than the true eps
+        return float(sum(pmf[k] for k in range(m + 1) if bound(k) > eps))
+
+    assert false_alarm(lambda k: onerun.eps_lower_bound(k, m)) > 0.05  # the pure-DP bound
+    assert false_alarm(lambda k: onerun.eps_lower_bound(k, m, m, delta)) <= 0.05
+    for k in (60, 80, 95, 100):  # delta only ever lowers the bound, and delta = 0 is the pure-DP bound
+        assert onerun.eps_lower_bound(k, m, m, delta) <= onerun.eps_lower_bound(k, m)
+        assert onerun.eps_lower_bound(k, m, m, 0.0) == onerun.eps_lower_bound(k, m)
 
 
 def test_single_gradient_is_invertible_but_dp_gradient_is_not(nodes):

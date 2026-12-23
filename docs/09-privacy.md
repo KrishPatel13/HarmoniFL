@@ -73,7 +73,7 @@ Audits are acceptance tests: they check that the protection actually works.
 
 | Audit | What it asks | Result (synthetic demo) |
 |---|---|---|
-| One-run canary audit (Steinke, Nasr & Jagielski 2023), `onerun.py` | Does the model leak more than the claimed ε? 500 canaries in the largest hospital, half included at random, scored by logit, 100 guesses; gives a lower bound on ε | Noise off: ε ≥ 0.958 (the auditor has power). DP at ε = 1: ε ≥ 0.012, no violation |
+| One-run canary audit (Steinke, Nasr & Jagielski 2023), `onerun.py` | Does the model leak more than the claimed ε? 250 canaries in the largest hospital (±1 in every feature, about a patient's scale, all labelled death), half included at random, scored by logit, 100 guesses; gives a lower bound on ε for (ε, δ)-DP | Noise off: ε ≥ 1.63 (the auditor has power; 1.19 to 2.04 over 5 draws of the canaries). DP at ε = 1: ε ≥ 0 in all 5, no violation |
 | LiRA membership inference (Carlini et al. 2022), leave-one-out, `lira.py` | Can an attacker tell whether a patient was in training? | No DP: AUC 0.577, TPR 0.73% at 0.1% FPR. DP ε = 3: AUC 0.492, TPR 0.27% |
 | Gradient-inversion probe, `inversion.py` | What can an aggregator reconstruct from what it sees? Cosine similarity of the reconstruction to the best-matching real record | One patient's gradient: 1.000 (exact). One hospital's update: 0.719. Regional secure sum: 0.504. One patient's gradient with DP: −0.421. Random baseline: 0.234 |
 
@@ -82,7 +82,9 @@ How to read these:
 - A single patient's gradient gives away that patient's record exactly. That is why updates must never be seen individually.
 - A regional sum is much less revealing, and DP noise destroys the reconstruction.
 - The no-noise run is the auditor's self-test: if it had found nothing with noise off, the audit would be too weak to trust.
-- The one-run audit uses input canaries and a pure-DP bound, so its lower bounds are loose. Use the authors' code or gradient canaries for publishable numbers.
+- The bound is the paper's one for (ε, δ)-DP (Corollary 5.4), the guarantee DP-SGD claims. A mechanism that is only (ε, δ)-DP can get more guesses right than the pure-DP binomial allows, so a pure-DP bound could accuse a correct implementation: for one that leaks each canary with probability δ = 0.05, the pure bound claims more than its true ε = 1 with probability 0.080, above its 5%, and the (ε, δ) bound with probability 0 (`test_one_run_bound_holds_for_approximate_dp`). At δ = 1e-5 the two differ by about 0.001.
+- The canaries used to be 500 of ±4 in every feature. Fewer, nearer the patients, are memorised more: with noise off, the mean bound over 5 draws of the canaries rose from 0.79 to 1.76 on the demo network and from 0.75 to 1.30 on the test network (seed 0: 0.958 to 1.63, and 0.43 to 1.39). Either change alone gave 1.12 to 1.23 and 0.96 to 0.97. Random labels scored by margin, as in the paper, did about as well on the test network (1.48 against 1.39) and worse on the demo network (1.21 against 1.54), so the canaries keep their one label.
+- The lower bounds are still loose: canaries in the input, scored on the final model only, are the weakest setting in the paper. White-box gradient canaries would be tighter; they aren't implemented.
 
 ## DP synthetic data (E12)
 

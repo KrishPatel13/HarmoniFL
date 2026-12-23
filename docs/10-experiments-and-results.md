@@ -84,7 +84,7 @@ The faults don't hurt ranking, but in every seed they shift calibration-in-the-l
 
 ## Audits
 
-See [Privacy](09-privacy.md#audits-audit). Summary: with noise off the one-run auditor finds ε ≥ 0.958; at ε = 1 it finds ε ≥ 0.012 (no violation). LiRA AUC drops from 0.577 to 0.492 with DP at ε = 3. A single patient's gradient is reconstructed exactly; after DP noise it isn't.
+See [Privacy](09-privacy.md#audits-audit). Summary: with noise off the one-run auditor finds ε ≥ 1.63 (0.958 with its earlier, larger canaries); at ε = 1 it finds ε ≥ 0 (no violation). LiRA AUC drops from 0.577 to 0.492 with DP at ε = 3. A single patient's gradient is reconstructed exactly; after DP noise it isn't.
 
 ## Checks behind the numbers
 

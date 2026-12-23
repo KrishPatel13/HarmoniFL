@@ -54,7 +54,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | ~~A node's evaluation summary gives its test-set size and death rate in plain view~~ | Fixed: a node sends them only if its test deaths and survivors are each 0 or at least its policy's `min_cell`, so on the demo network (1 to 9 test deaths per hospital) none does ([docs/17](17-networked-federation.md#node-api-v1)) |
 | A node's evaluation metrics are exact fractions of its test counts | AUROC is a whole number over deaths × survivors, and with one death AUPRC is 1 over that death's rank, so the two give the number of survivors: on the test network a hospital with 1 test death and 30 survivors sent values from which (1/AUPRC − 1)/(1 − AUROC) = 30. With more deaths the arithmetic is harder, but the values are still exact. The coordinator's report uses only AUROC; rounding the metrics, sending only AUROC, or withholding the metrics of hospitals with small counts would each change what the report can show |
 | Validation patients are not covered by DP | Round selection and recalibration use them without noise |
-| One-run audit uses input canaries and a pure-DP bound | Lower bounds are loose |
+| ~~One-run audit uses a pure-DP bound~~ | Fixed: the bound is the paper's one for (ε, δ)-DP, which DP-SGD claims, so it can't accuse a correct implementation; at δ = 1e-5 it is about 0.001 lower ([doc](09-privacy.md#audits-audit)) |
+| One-run audit uses input canaries scored on the final model | Lower bounds are loose: with noise off it finds ε ≥ 1.63 on the demo network (0.958 with its earlier, larger canaries), and at ε = 1 nothing. White-box gradient canaries would be tighter ([doc](09-privacy.md#audits-audit)) |
 | Cross-site patients can lose up to k·ε | Measured by `crosssite-check` on real eICU |
 | Learning-rate grid is small (3 values) and DP arms tune on a proxy | The chosen rate may be suboptimal on real data; that's the price of an honest ε |
 

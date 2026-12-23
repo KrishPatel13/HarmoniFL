@@ -8,8 +8,8 @@ If the lower bound exceeds the claimed epsilon, the DP implementation is broken.
 with noise switched off must give a large lower bound; otherwise the auditor itself is too
 weak to catch anything (the no-noise regression test).
 
-The bound uses the pure-DP binomial tail (delta -> 0). With delta=1e-5 and m <= 1000 the
-difference is negligible for a course project; use the authors' code for publishable numbers.
+The bound is for (epsilon, delta)-DP, the guarantee DP-SGD claims (the paper's Corollary 5.4):
+with delta > 0 a mechanism may give more correct guesses than the pure-DP binomial allows.
 """
 from __future__ import annotations
 
@@ -20,26 +20,41 @@ from scipy.stats import binom
 from .. import fl
 
 
-def eps_lower_bound(correct: int, guesses: int, beta: float = 0.05) -> float:
+def p_value(correct: int, guesses: int, canaries: int, eps: float, delta: float) -> float:
+    """Upper bound on P[at least `correct` right] if the mechanism is (eps, delta)-DP.
+
+    f(v) = P[Binomial(guesses, e^eps / (1 + e^eps)) >= v], plus
+    2 * canaries * delta * max over i in 1..canaries of (f(correct - i) - f(correct)) / i.
+    f is 1 for v <= 0, so the terms with i > correct are smaller than the one at i = correct.
+    """
+    f = binom.sf(correct - 1 - np.arange(correct + 1), guesses, 1 / (1 + np.exp(-eps)))  # f(correct - i)
+    if delta == 0 or correct == 0:
+        return float(f[0])
+    return float(f[0] + 2 * canaries * delta * np.max((f[1:] - f[0]) / np.arange(1, correct + 1)))
+
+
+def eps_lower_bound(correct: int, guesses: int, canaries: int = 0, delta: float = 0.0,
+                    beta: float = 0.05) -> float:
     """Largest eps that the observed number of correct guesses rejects at confidence 1-beta."""
-    def tail(eps: float) -> float:
-        return float(binom.sf(correct - 1, guesses, 1 / (1 + np.exp(-eps))))
-    if guesses == 0 or tail(0.0) > beta:
+    def p(eps: float) -> float:
+        return p_value(correct, guesses, canaries, eps, delta)
+    if guesses == 0 or p(0.0) > beta:
         return 0.0
     lo, hi = 0.0, 50.0
     for _ in range(100):
         mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if tail(mid) <= beta else (lo, mid)
+        lo, hi = (mid, hi) if p(mid) <= beta else (lo, mid)
     return lo
 
 
-def make_canaries(m: int, d: int, rng: np.random.Generator, magnitude: float = 4.0):
-    """Out-of-distribution inputs (random +/-magnitude in every feature), all labelled with the
-    rare class (death), so an unseen canary gets a low score and a memorised one stands out."""
+def make_canaries(m: int, d: int, rng: np.random.Generator, magnitude: float = 1.0):
+    """Random +/-magnitude in every feature (z-scores, so about a patient's scale), all labelled
+    with the rare class (death), so an unseen canary gets a low score and a memorised one stands
+    out. Canaries of +/-4 were further from the patients and memorised less (docs/09)."""
     return rng.choice([-magnitude, magnitude], (m, d)), np.ones(m)
 
 
-def run(nodes: list[fl.Node], cfg: fl.FLConfig, m: int = 500, guesses: int = 100, seed: int = 0) -> dict:
+def run(nodes: list[fl.Node], cfg: fl.FLConfig, m: int = 250, guesses: int = 100, seed: int = 0) -> dict:
     """Audit the DP-SGD mechanism where the guarantee lives: inside one hospital.
 
     The audited release is the hospital's own trained model (cfg.mode should be "local"); the
@@ -65,7 +80,8 @@ def run(nodes: list[fl.Node], cfg: fl.FLConfig, m: int = 500, guesses: int = 100
     half = guesses // 2
     correct = int(included[order[-half:]].sum() + (~included[order[:half]]).sum())
     claimed = res.epsilons.get(target.id, float("inf"))
-    lb = eps_lower_bound(correct, 2 * half)
+    delta = cfg.dp.delta if cfg.dp is not None else 0.0
+    lb = eps_lower_bound(correct, 2 * half, m, delta)
     return {"target_node": target.id, "canaries": m, "guesses": 2 * half, "correct": correct,
-            "eps_lower_bound": round(lb, 3), "claimed_epsilon": claimed,
+            "delta": delta, "eps_lower_bound": round(lb, 3), "claimed_epsilon": claimed,
             "violation": bool(lb > claimed)}

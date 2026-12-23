@@ -49,7 +49,7 @@ Full walkthrough: [docs/05-pipeline.md](docs/05-pipeline.md).
 | E7 patient-level DP, ε = 3 | 0.698 ± 0.004 | 0.555 |
 | E7 patient-level DP, ε = 8 | 0.714 ± 0.018 | 0.602 |
 
-Federated training matches pooling; secure aggregation costs nothing in accuracy; DP has a measurable price that the smallest hospitals pay most. Audits: with noise off the one-run auditor finds ε ≥ 0.96; at ε = 1 it finds ε ≥ 0.01. Details and caveats: [docs/10-experiments-and-results.md](docs/10-experiments-and-results.md).
+Federated training matches pooling; secure aggregation costs nothing in accuracy; DP has a measurable price that the smallest hospitals pay most. Audits: with noise off the one-run auditor finds ε ≥ 1.63; at ε = 1 it finds ε ≥ 0. Details and caveats: [docs/10-experiments-and-results.md](docs/10-experiments-and-results.md).
 
 ## Quickstart
 
@@ -57,7 +57,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 102 tests, ~3 min on a laptop
+pytest -q                                   # 103 tests, ~3 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
@@ -143,7 +143,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                102 tests (pytest)
+tests/                103 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)
