@@ -10,7 +10,8 @@ therefore reports the two separately. One set of trained models is scored four w
     site+slope   each hospital's own intercept and slope, fitted and kept on site
 
 The "clipping only" arm runs the DP code with the noise off. It has no privacy; it separates the bias
-from clipping each patient's gradient from the variance of the noise.
+from clipping each patient's gradient from the variance of the noise. With several clip norms (the
+clip-norm check in docs/21), both clipped arms run at each norm, named with it.
 
 Training stops at a fixed round and learning rates come from the public proxy network, so validation
 patients are used for nothing but recalibration. Protocol and hypotheses: docs/21.
@@ -148,18 +149,26 @@ def analyse(rows: list[dict], pooled: list[dict], small: list[str]) -> dict:
             "small_hospitals": len(small), "seeds": len({r["seed"] for r in rows})}
 
 
+def make_arms(epsilons=(8.0, 3.0, 1.0), clip_norms=(1.0,)) -> dict[str, fl.FLConfig]:
+    """E13's arms. With clip norms other than the default 1.0 alone, each clipped arm's name ends in its norm."""
+    fixed = replace(ex.BASE, secagg="regional", rounds=ex.BASE.rounds // 2, region_rounds=2, select_best=False)
+    arms = {LOCAL: replace(ex.BASE, mode="local", select_best=False), NO_DP: fixed}
+    for c in clip_norms:
+        tag = "" if tuple(clip_norms) == (1.0,) else f", C={c:g}"
+        arms[CLIP + tag] = replace(fixed, dp=DPConfig(noise_multiplier=0.0, max_grad_norm=c))
+        arms.update({f"federated, eps={e:g}{tag}": replace(fixed, dp=DPConfig(e, max_grad_norm=c)) for e in epsilons})
+    return arms
+
+
 def run(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None = None, seeds=(0,),
-        epsilons=(8.0, 3.0, 1.0)) -> dict:
+        epsilons=(8.0, 3.0, 1.0), clip_norms=(1.0,)) -> dict:
     """Reuses WORKDIR/network if it exists (e.g. built from eICU on your own machine)."""
     workdir = pathlib.Path(workdir)
     ledger = Ledger(workdir / "calibration_ledger.jsonl")  # the suite keeps its own
     infos, gates, frames, _ = ex.prepare(workdir / "network", synth_cfg or synth.SynthConfig())
     infos = [i for i in infos if gates[i.hospital_id]["passed"]]
     proxy, _, proxy_frames, _ = ex.prepare(workdir / "proxy_network", synth.SynthConfig(seed=1000), fhir_regions=())
-    fixed = replace(ex.BASE, secagg="regional", rounds=ex.BASE.rounds // 2, region_rounds=2, select_best=False)
-    arms = {LOCAL: replace(ex.BASE, mode="local", select_best=False), NO_DP: fixed,
-            CLIP: replace(fixed, dp=DPConfig(noise_multiplier=0.0)),
-            **{f"federated, eps={e:g}": replace(fixed, dp=DPConfig(e)) for e in epsilons}}
+    arms = make_arms(epsilons, clip_norms)
     lrs = {}
     for arm, cfg in arms.items():
         grid = LR_GRID if cfg.dp else ex.LR_GRID
@@ -170,7 +179,7 @@ def run(workdir: str | pathlib.Path, synth_cfg: synth.SynthConfig | None = None,
             nodes = ex._nodes(infos, frames["first"])
             small = small or smallest_quarter(nodes)
             res = fl.run(nodes, replace(cfg, lr=lrs[arm], seed=seed))
-            if arm not in (LOCAL, CLIP):  # neither is ever released: one stays on site, one is a control
+            if arm != LOCAL and not arm.startswith(CLIP):  # never released: one stays on site, one is a control
                 ex._log_release(ledger, f"E13 {arm} seed{seed}", res, nodes, "patient (first ICU stay)",
                                 tuned_on="public synthetic proxy network (no privacy cost)")
             scored = score(nodes, res)

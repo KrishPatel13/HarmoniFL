@@ -59,7 +59,7 @@ Full tables: [results/calibration_study_synthetic.md](results/calibration_study_
 
 - Synthetic data: one hidden severity drives every feature, and baseline risks differ between hospitals by design, which favours an own-intercept repair.
 - ε covers training. Normalisation statistics are secure-aggregated but not DP. The shared intercept is not DP either; the on-site ones are not released.
-- Clip norm is fixed at 1.0. A larger clip norm trades bias for noise and may change the clipping result. The chosen learning rate (0.25) comes from a smaller proxy network.
+- Clip norm is fixed at 1.0, and the result depends on it. A check at ε = 3 with clip norms 0.5, 1, 2 and 5, each arm with its own learning rate from the proxy network, on the default 22-hospital network (2 seeds; [results](results/clip_norm_check_synthetic.md); not part of the real-data run): the raw model's log-loss cost fell from +0.035 to +0.022, +0.011 and +0.005, its pooled calibration in the large went from +0.83 and +0.55 to −0.12 and −0.27, and clipping alone cost at least as much as clipping plus noise up to clip norm 2. The AUROC cost did not grow with the clip norm (every interval across 0). So on that network most of the raw cost at clip norm 1 goes away with a larger one, with no visible price in ranking at ε = 3. There the own intercept also repaired only about a third of the cost at clip norm 1, against about 90% on the 40-hospital network above. The chosen learning rate (0.25) comes from a smaller proxy network.
 - Intervals cover variation between hospitals, not patient sampling separately.
 
 ## Run

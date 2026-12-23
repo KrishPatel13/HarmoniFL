@@ -1,10 +1,11 @@
 import json
 from collections import defaultdict
+from dataclasses import replace
 
 import numpy as np
 from sklearn.metrics import roc_auc_score
 
-from harmonifl import calstudy, share, synth
+from harmonifl import calstudy, fl, share, synth
 from harmonifl.metrics import calibration_in_the_large
 
 
@@ -92,6 +93,39 @@ def test_study_runs_and_its_shareable_output_names_no_hospital(tmp_path):
     text = share.shareable_summary(tmp_path)
     assert calstudy.report(out) in text and not any(h in text for h in {r["hospital"] for r in rows})
     _assert_no_figure_is_one_hospitals_value(out, rows)
+
+
+def test_clip_norm_check_runs_both_clipped_arms_at_each_norm():
+    default = calstudy.make_arms()  # the real-data run's arms: names and clip norm unchanged
+    assert list(default) == [calstudy.LOCAL, calstudy.NO_DP, calstudy.CLIP, *(f"federated, eps={e}" for e in (8, 3, 1))]
+    assert {c.dp.max_grad_norm for c in default.values() if c.dp} == {1.0}
+    norms = (0.5, 1.0, 2.0, 5.0)
+    check = calstudy.make_arms((3.0,), norms)
+    clipped = {name: c.dp for name, c in check.items() if c.dp}
+    assert len(clipped) == 2 * len(norms) and {(d.max_grad_norm, d.noise_multiplier, d.epsilon) for d in
+                                               clipped.values()} == {(c, s, 3.0) for c in norms for s in (0.0, None)}
+    for name, d in clipped.items():  # `run` keeps out of the ledger exactly the arms named "clipping only"
+        assert name.endswith(f", C={d.max_grad_norm:g}") and name.startswith(calstudy.CLIP) == (d.noise_multiplier == 0)
+    assert all(check[a] == default[a] for a in (calstudy.LOCAL, calstudy.NO_DP))
+
+
+def test_dp_sgd_clips_each_patient_at_the_arms_clip_norm(nodes):
+    """The check's arms differ only in the clip norm, so it must reach DP-SGD's per-patient clipping: with the noise
+    off and the same Poisson batches, the update scales with the norm when it clips every patient's gradient, and
+    the norm changes nothing when it clips none."""
+    node = nodes[0]
+    f = node.raw["train"].shape[1]
+    node.set_normalization(np.zeros(f), np.ones(f))
+    node.sigma = 0.0
+    clip = calstudy.make_arms(epsilons=())[calstudy.CLIP]
+
+    def update(c):
+        return fl.local_train(node, np.zeros(f + 1), replace(clip, dp=replace(clip.dp, max_grad_norm=c)), 0)
+
+    every, twice = update(1e-8), update(2e-8)  # every patient's gradient has norm at least 0.5 here
+    assert np.linalg.norm(twice - 2 * every) < 1e-4 * np.linalg.norm(twice)
+    none = update(1e6)
+    assert np.abs(none).max() > 0.01 and np.array_equal(update(2e6), none)
 
 
 def test_calibration_in_the_large_converges_from_a_badly_calibrated_model():
