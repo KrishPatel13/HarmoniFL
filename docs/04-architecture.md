@@ -69,7 +69,7 @@ So the product has two parts: the node each hospital installs, and the coordinat
 There are two ways to run it:
 
 - **Simulator** (`harmonifl suite`): one program; each "hospital" is its own DuckDB file plus a Python `Node` object. All experiments E1–E11 run here.
-- **Networked** (since v0.7, `harmonifl node serve` + `harmonifl coordinate`): each hospital is its own HTTP service with its own policy file and ledger; the coordinator trains over the network (mutual TLS) with secure aggregation (X25519, HKDF, ChaCha20 masks). It reproduces the simulator's model to 1e-6. See [docs/17](17-networked-federation.md).
+- **Networked** (since v0.7, `harmonifl node serve` + `harmonifl coordinate`): each hospital is its own HTTP service with its own policy file and ledger; the coordinator trains over the network (mutual TLS) with secure aggregation (X25519, HKDF, ChaCha20 masks). Without DP it reproduces the simulator's model to 1e-6; under DP each node draws its own noise from fresh randomness, so only ε matches. See [docs/17](17-networked-federation.md).
 
 | Built | Not built yet |
 |---|---|

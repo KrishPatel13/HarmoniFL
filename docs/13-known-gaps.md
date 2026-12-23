@@ -44,7 +44,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | Normalisation statistics are secure-aggregated but not DP | Stated in the ledger |
 | Laplace counts use numpy's sampler | Not hardened against floating-point attacks |
 | ~~Count noise comes from a seed anyone can know~~ | Fixed: each hospital draws fresh randomness for every count, and a node's `/count` ignores a caller's seed ([doc](09-privacy.md#federated-analytics-analyticspy)) |
-| DP-SGD noise comes from the run's seed | Each hospital's training noise is seeded with the run's seed, the round and the hospital's id. DP assumes the noise is secret, but whoever knows the seed can regenerate it; on the network that is the coordinator, which chooses the seed. So training is not yet DP against them. The seeding keeps results reproducible, and it is why the networked model equals the simulator's under DP |
+| ~~DP-SGD noise comes from the run's seed~~ | Fixed: a hospital node seeds its Poisson sampling and noise with fresh operating-system randomness for every training request, never with the coordinator's seed; only the simulator keeps seeded noise, for reproducible numbers ([doc](09-privacy.md#patient-level-differential-privacy-dppy-flpy)) |
+| DP-SGD noise uses torch's ordinary generator | Seeded afresh for every training request, but torch keeps only 32 bits of a seed: someone who saw one hospital's update and knew its other patients could try every seed. The generator isn't cryptographically secure, and its Gaussian sampler isn't hardened against floating-point attacks. Opacus' `secure_mode` fixes these but needs `torchcsprng`, which isn't installed |
 | Validation patients are not covered by DP | Round selection and recalibration use them without noise |
 | One-run audit uses input canaries and a pure-DP bound | Lower bounds are loose |
 | Cross-site patients can lose up to k·ε | Measured by `crosssite-check` on real eICU |

@@ -48,6 +48,7 @@ Secure aggregation is also used for the normalisation statistics, recalibration 
 - **Unit of privacy:** the patient. Because the cohort keeps only each patient's first ICU stay, one example = one patient, so per-example DP is per-patient DP.
 - **Calibration:** the noise multiplier is chosen with Opacus' `get_noise_multiplier` so that the whole training run reaches the target ε at δ = 1e-5. The sample rate is q = 1/⌈n/B⌉ with batch size B = 32.
 - **Accountant:** RDP. Our accounting matches Opacus' own accountant (ε = 2.9999 for a target of 3; `test_dp_hits_target_epsilon`).
+- **Randomness:** DP assumes nobody can predict the noise. A hospital node seeds its Poisson sampling and its noise with a fresh 32-bit seed from the operating system for every training request (torch's generator keeps no more of a seed), never with the run's seed, which the coordinator chooses and could regenerate both from. The same request twice gives different updates, whether only the sampling, only the noise or both are random (`test_node_draws_dp_sampling_and_noise_from_fresh_randomness`). The simulator seeds them with the run's seed, so its numbers are reproducible. Both use torch's ordinary generator, not Opacus' `secure_mode`, which needs `torchcsprng` ([docs/13](13-known-gaps.md#privacy-doc)).
 - **Guarantee scope:** ε is per hospital. Validation patients are not covered (round selection and recalibration use them without noise; only a few scalars leave).
 
 ### Tuning without spending privacy

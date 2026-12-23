@@ -47,7 +47,7 @@ Run it: `harmonifl suite --out runs/suite --seeds 5` (or `harmonifl demo` for a 
 | E9 thin regions, merge | 0.698 ± 0.004 | 0.555 ± 0.062 | 0.77 ± 0.03 | 0.083 | 3 |
 | E9 thin regions, keep | 0.700 ± 0.004 | 0.553 ± 0.063 | 0.77 ± 0.03 | 0.083 | 3 |
 
-Full output: [results/demo_results.md](results/demo_results.md) (v0.5, 3 seeds). A v0.6 run with 2 seeds, calibration-in-the-large in every row and E8 per seed is in [results/demo_results_v0.6.md](results/demo_results_v0.6.md); its main-arm numbers agree with the table below within seed noise. The networked demo's report is in [results/network_demo_report.md](results/network_demo_report.md).
+Full output: [results/demo_results.md](results/demo_results.md) (v0.5, 3 seeds). A v0.6 run with 2 seeds, calibration-in-the-large in every row and E8 per seed is in [results/demo_results_v0.6.md](results/demo_results_v0.6.md); its main-arm numbers agree with the table below within seed noise. The networked demo's report is in [results/network_demo_report.md](results/network_demo_report.md). That run was seeded; under DP each node now draws fresh noise, so the demo's numbers change from run to run. Its 6 hospitals have 1 to 9 deaths in each test set, so the spread is wide: over 10 networked runs at ε = 3 the mean per-hospital AUROC ranged from 0.70 to 0.91, and over 32 seeds of the simulator from 0.67 to 0.90.
 
 ![Privacy–utility curve](figures/privacy_utility.svg)
 
@@ -92,7 +92,7 @@ See [Privacy](09-privacy.md#audits-audit). Summary: with noise off the one-run a
 - Hierarchical FedAvg with one regional round equals flat FedAvg.
 - DP ε matches Opacus' own accountant.
 - Federated recalibration matches scikit-learn to a relative 1e-3. Intercept recalibration finds the exact intercept even for a model whose risks are far off, where plain Newton steps diverge.
-- The networked federation (separate HTTP services) reproduces the simulator's weights to 1e-6 ([docs/17](17-networked-federation.md)).
+- Without DP the networked federation (separate HTTP services) reproduces the simulator's weights to 1e-6. Under DP each node draws its own noise, so its model is another draw from the same mechanism, with the same ε ([docs/17](17-networked-federation.md#same-answer-as-the-simulator)).
 - 44 automated tests pass.
 
 ## What to run next

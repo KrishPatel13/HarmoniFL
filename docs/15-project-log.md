@@ -92,4 +92,5 @@ Documentation for every step, pushed to GitHub with 32 issues in six milestones.
 - The data guard works as the pre-commit hook CONTRIBUTING.md installs. Before, git skipped the hook because the script wasn't executable, and with `chmod +x` it had no shebang, so the shell ran it and refused every commit. It also checks files given as arguments, which it used to ignore.
 - Found while writing the tutorial: count queries and feasibility counts seed their Laplace noise with 0, so the noise can be removed ([docs/13](13-known-gaps.md#privacy-doc)).
 - Count noise is now fresh: each hospital draws it from operating-system randomness for every query answer and feasibility count, and a node's `/count` ignores any seed in the request. DP-SGD's training noise is still seeded from the run's seed, which on the network the coordinator chooses ([docs/13](13-known-gaps.md#privacy-doc)).
-- 78 tests pass.
+- DP-SGD on a hospital node is now fresh too: for every training request the node seeds Opacus' Poisson sampling and noise with operating-system randomness instead of the coordinator's seed. Without DP the networked model still equals the simulator's to 1e-6; under DP only ε matches. The simulator keeps seeded noise, so its numbers are unchanged.
+- 81 tests pass.

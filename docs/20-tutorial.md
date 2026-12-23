@@ -19,7 +19,7 @@ harmonifl --help
 ## 2. Run the tests
 
 ```bash
-pytest -q                               # 78 tests, about 2 minutes
+pytest -q                               # 81 tests, about 2 minutes
 pytest -q tests/test_policy_query.py    # one file
 ```
 
@@ -28,7 +28,7 @@ pytest -q tests/test_policy_query.py    # one file
 | `test_harmonize.py` | eICU and FHIR to OMOP, units, vocabulary |
 | `test_dq_cohort.py` | the quality gate, the cohort and its labels |
 | `test_privacy.py` | secure aggregation, DP-SGD, the ledger, the attacks |
-| `test_network.py` | hospital nodes over HTTP give the simulator's model; mutual TLS |
+| `test_network.py` | hospital nodes over HTTP give the simulator's model without DP and draw their own noise under DP; mutual TLS |
 | `test_policy_query.py` | policy files, refusals, count queries |
 | `test_dpsynth.py`, `test_cds.py` | E12's synthetic data; the CDS Hooks card |
 | `test_figures.py`, `test_share.py`, `test_guard.py`, `test_docs.py` | figures, the shareable summary, the data guard, this tutorial's commands |
@@ -65,7 +65,7 @@ This time every hospital is its own process. The script builds 6 synthetic hospi
 - `node_1.log` to `node_6.log`: what each node printed.
 - `network/h001/omop.ledger.jsonl` (one per hospital): the hospital's own record of every masked vector, share reveal and summary it released, independent of the coordinator's `run/ledger.jsonl`.
 
-The same network in the simulator gives the same model to 1e-6 (`test_network.py`). [docs/17](17-networked-federation.md) has the node API and how to start the processes by hand.
+Without DP, the same network in the simulator gives the same model to 1e-6. With DP, as here, each node draws its own noise, so the model changes from run to run while ε stays the same (`test_network.py`). [docs/17](17-networked-federation.md) has the node API and how to start the processes by hand.
 
 ## 5. Policies
 

@@ -85,7 +85,9 @@ A node started with `--tls-cert`, `--tls-key` and `--tls-ca` serves HTTPS and co
 
 ## Same answer as the simulator
 
-`tests/test_network.py` runs the same network through the in-process simulator and through the HTTP nodes and checks that the trained weights agree to 1e-6, the best round is the same, and every hospital's epsilon matches, with and without DP. Everything measured in the simulator therefore carries over to the networked version.
+`tests/test_network.py` runs the same network through the in-process simulator and through the HTTP nodes. Without DP the trained weights agree to 1e-6 and the best round is the same, so everything measured in the simulator carries over to the networked version.
+
+Under DP only every hospital's epsilon matches. The simulator seeds each hospital's noise with the run's seed, so its numbers are reproducible. A node can't do that: on the network the coordinator chooses the seed and could regenerate the noise from it. So for every `train` request a node seeds its Poisson sampling and its noise with fresh operating-system randomness, and the networked model varies from run to run the way the simulator's varies from seed to seed (`test_node_draws_dp_sampling_and_noise_from_fresh_randomness`).
 
 ## Each hospital's own record
 

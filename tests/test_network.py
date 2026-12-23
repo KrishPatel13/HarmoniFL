@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from harmonifl import cli, coordinator, fl, pki, query
 from harmonifl.dp import DPConfig
 from harmonifl.ledger import Ledger
-from harmonifl.node_service import HospitalNode, create_app
+from harmonifl.node_service import HospitalNode, cfg_to_dict, create_app
 from harmonifl.policy import CountBudget, Policy
 
 
@@ -90,20 +90,40 @@ def test_secure_sum_over_http_survives_a_node_killed_mid_round(network, tmp_path
 
 @pytest.mark.parametrize("dp", [None, DPConfig(3.0)])
 def test_networked_federation_equals_in_process_simulator(network, frames, tmp_path, dp):
+    """Without DP the nodes give the simulator's model; under DP their noise is their own, so only epsilon matches."""
     cfg = fl.FLConfig(mode="hier", rounds=3, region_rounds=2, secagg="regional", min_k=3, dp=dp, lr=0.3)
     sim = fl.run([fl.Node(i, frames[i.hospital_id]) for i in network], cfg)
     ledger = Ledger(tmp_path / "coord.jsonl")
     net = coordinator.run(_clients(network, tmp_path), cfg, ledger, log=lambda *_: None)
-    assert net.best_round == sim.best_round
-    np.testing.assert_allclose(net.weights, sim.weights, atol=1e-6)
     np.testing.assert_allclose(net.norm[0], sim.norm[0], rtol=1e-6)
-    if dp is not None:
+    if dp is None:
+        assert net.best_round == sim.best_round
+        np.testing.assert_allclose(net.weights, sim.weights, atol=1e-6)
+    else:  # the seed the coordinator chose no longer gives the nodes' noise
+        assert np.abs(net.weights - sim.weights).max() > 1e-6
         assert set(net.epsilons) == set(sim.epsilons)
         for k in sim.epsilons:
             assert abs(net.epsilons[k] - sim.epsilons[k]) < 1e-9
     assert all(g["passed"] for g in net.gate.values())
     assert sum(net.bytes_per_node.values()) > 0 and ledger.verify()
     assert "Networked federation run" in coordinator.report(net)
+
+
+@pytest.mark.parametrize("dp, batch_size, fresh", [
+    (DPConfig(noise_multiplier=0.0), 32, True),        # no noise: only the Poisson sampling is random
+    (DPConfig(3.0), 10 ** 6, True),                     # one batch of every patient: only the noise is random
+    (DPConfig(noise_multiplier=0.0), 10 ** 6, False)])  # neither: the same update twice, so the test can tell
+def test_node_draws_dp_sampling_and_noise_from_fresh_randomness(network, tmp_path, dp, batch_size, fresh):
+    """Under DP a node seeds neither its Poisson sampling nor its noise from the run's seed, which the coordinator
+    chose and could regenerate them from: the same training request twice gives different updates."""
+    clients = {c.get("/info")["node_id"]: c for c in _clients(network[:3], tmp_path)}
+    f = len(fl.FEATURES)
+    for c in clients.values():  # any normalisation will do: the two requests are compared with each other
+        c.post("/normalize", {"mean": [0.0] * f, "std": [1.0] * f})
+        c.post("/train/setup", {"cfg": cfg_to_dict(fl.FLConfig(mode="flat", dp=dp, batch_size=batch_size))})
+    args = {"weights": [0.0] * (f + 1), "round": 0, "tau": 0}
+    first, second = (coordinator.secure_sum(clients, "train", "r0|t0|national", args) for _ in range(2))
+    assert (np.abs(first - second).max() > 1e-6) == fresh
 
 
 def test_nodes_refuse_reused_contexts_small_groups_and_bad_tokens(network, tmp_path):

@@ -25,6 +25,7 @@ policy doesn't allow. Every release is written to the hospital's *own* ledger.
 from __future__ import annotations
 
 import pathlib
+import secrets
 from dataclasses import asdict
 from types import SimpleNamespace
 
@@ -165,7 +166,10 @@ class HospitalNode:
             eps = self.cfg.dp.epsilon if self.cfg.dp is not None else None
             self.policy.check_training(eps, group_size)
             w_g = np.asarray(args["weights"], dtype=np.float64)
-            seed = fl._seed(self.cfg.seed, args["round"], args["tau"], self.id)
+            if self.cfg.dp is None:  # seeded, so the networked model equals the simulator's
+                seed = fl._seed(self.cfg.seed, args["round"], args["tau"], self.id)
+            else:  # fresh randomness for Opacus' Poisson sampling and noise: the coordinator chose cfg.seed
+                seed = secrets.randbits(32)  # all of a seed that torch's generator keeps
             w_i = fl.local_train(self.node, w_g, self.cfg, round_seed=seed)
             return np.append((w_i - w_g) * self.node.n(), self.node.n())
         raise HTTPException(400, f"unknown operation {op!r}")

@@ -10,8 +10,10 @@ Mirrors `fl.run` step for step, but every hospital is a separate service (`node_
    then the national FedAvg of regional totals; federated validation loss (also secure);
 6. release: best-validation-round model, each node's epsilon, the ledger, bytes moved.
 
-With the same network, seed and configuration it produces the same model as the in-process
-simulator (tested), so everything measured in the simulator carries over.
+Without DP, with the same network, seed and configuration it produces the same model as the
+in-process simulator (tested), so everything measured in the simulator carries over. Under DP each
+node draws its noise from fresh randomness the coordinator can't know, so the model varies from run
+to run as the simulator's varies from seed to seed; each hospital's epsilon is the same.
 """
 from __future__ import annotations
 
