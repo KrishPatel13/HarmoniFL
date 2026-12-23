@@ -23,7 +23,7 @@ The script refuses output folders inside the repository or in cloud-synced locat
 0. `harmonifl preflight-eicu --eicu-dir DIR --out OUT`: before the long staging step, checks that each table has every column step 2 reads (it reads only the header line), that the disk holding OUT has 40 GiB free and that the machine has 16 GiB of memory. Both figures are placeholders until a full-size rehearsal measures what the run needs; to change them, set `MIN_FREE_GIB` or `MIN_MEMORY_GIB` before the command (`MIN_MEMORY_GIB=8 bash scripts/run_local_eicu.sh ...`). Its messages name only expected columns and sizes, never a value from the files.
 1. `harmonifl crosssite-check --eicu-dir DIR`: one aggregate number, how many patients have stays at more than one hospital. It decides whether the cross-site composition experiment is possible.
 2. `harmonifl harmonize-eicu --eicu-dir DIR --out OUT --min-stays 500`: stages the large tables to Parquet (in-scope labs only, −24 h to +48 h around ICU admission, each 5-minute vital labelled with its hour) and builds one OMOP database per hospital with at least 500 stays, from that hospital's hourly vital medians. DuckDB's temporary files go to `OUT/network/staging/tmp`, not the folder you run the script from. On synthetic data, building the databases took about 1 s per 1,000 stays, and the step's memory follows the largest hospital, not the size of the files ([full-size rehearsal](#full-size-rehearsal-synthetic-data)).
-3. `harmonifl calibration --out OUT --seeds 5`: E13, the core study ([docs/21](21-calibration-study.md)): what patient-level DP costs each hospital in calibration and ranking, and what each can repair on site. It runs before the suite so the main result is in hand even if the long suite stops. Per-hospital values go only to `OUT/calibration_hospitals_PRIVATE.json`.
+3. `harmonifl calibration --out OUT --seeds 5`: E13, the core study ([docs/21](21-calibration-study.md)): what patient-level DP costs each hospital in calibration and ranking, and what each can repair on site. It runs before the suite so the main result is in hand even if the long suite stops. Per-hospital values go only to `OUT/calibration_hospitals_PRIVATE.json`. On synthetic data with a tenth of eICU's stays, one seed took 7 minutes on 2 cores, most of it choosing learning rates on a public synthetic network, which takes as long at any size ([full-size rehearsal](#full-size-rehearsal-synthetic-data)).
 4. `harmonifl suite --out OUT --seeds 5 --no-faults`: E1–E7 and E9–E12 plus audits. The quality gate excludes failing hospitals from every arm (`--no-gate` to inspect).
 5. `harmonifl share --run OUT`: writes `shareable_summary.md` with aggregates only (no per-hospital counts, no rows, small cells suppressed), followed by E13's `calibration_study.md`. Every hospital average and interval in E13 rests on at least 4 hospitals; one resting on fewer is shown as n/a, because with 3 or fewer the end of a 95% interval can be one hospital's own value.
 
@@ -36,7 +36,7 @@ The script refuses output folders inside the repository or in cloud-synced locat
 
 ## Full-size rehearsal (synthetic data)
 
-What the script needs at eICU's size, measured on synthetic files in the eICU layout. Done so far: steps 0–2, whose cost grows with the size of the files. Steps 3–5 (E13, the suite and the summary) are not timed at this size yet, so the preflight's 40 GiB and 16 GiB stay placeholders.
+What the script needs at eICU's size, measured on synthetic files in the eICU layout. Done so far: steps 0–2, whose cost grows with the size of the files, and step 3 (E13) at ×1 with one seed. Steps 4 and 5 (the suite and the summary) are not timed at this size yet, so the preflight's 40 GiB and 16 GiB stay placeholders.
 
 **How.** `scripts/run_local_eicu.sh` as written, with a stand-in `harmonifl` that ran each real command and recorded its wall time, its peak memory (maximum resident set size; the preflight, which reads only header lines, peaks at 855 MiB, mostly loading the package) and the size of the files under `OUT/network`, sampled every 0.25 s so that a spill would show. Machine: a cloud container with 2 CPU cores and 7.8 GiB of memory (so `MIN_MEMORY_GIB=4`), DuckDB 2.0.1. Data: `synth.SynthConfig(stays_per_hospital=(150, 3000), vital_interval_min=5)`, that is 5-minute vitals as in eICU and a mean of about 950 stays per hospital (eICU averages 966), with the default 22 hospitals (×1, seed 0) or twice as many in each region (×2, seed 1).
 
@@ -68,6 +68,25 @@ eICU's stays and hospitals are from [Pollard et al. 2018](https://pmc.ncbi.nlm.n
 - Per-hospital databases: 0.96–1.02 s per 1,000 stays, so at most about 3.4 minutes for 200,859 stays at the synthetic rows per stay, plus up to 1.4 s per hospital (0.2 s × 146.7 / 20.7) for reading the staged vitals, under 5 minutes for 208 hospitals. eICU has more lab rows per stay, so expect more.
 - Memory: staging no longer grows with the files. Building a database grows with the hospital (the largest had 2,477 stays at ×1 and 3,086 at ×2); eICU's largest hospital isn't known here.
 - Disk: about 11 MiB per 1,000 stays at both sizes, so roughly 2.1 GiB for eICU at the synthetic rows per stay, more with eICU's lab rows; nothing spilled.
+
+**Step 3, E13** (measured at ×1 only, with one seed: the stand-in changed the script's `--seeds 5` to `--seeds 1`). The files were made again with the same settings; step 2 again built 13 hospitals and 225 MiB under `OUT/network`, and all 13 passed the gate, with 8,385 training patients between them.
+
+| | ×1, one seed |
+|---|---|
+| Wall time | 433 s |
+| Before the first arm finished (344 s) | loading the package (4 to 6 s), the gate and cohorts of the 13 hospitals from their OMOP databases (4.4 s), then about 330 s building the proxy network and trying learning rates on it, then the local-only arm |
+| The six arms of one seed | local-only 6.6 s (timed on its own afterwards), no DP 8 s, clipping only 15 s, ε = 8 29 s, ε = 3 19 s, ε = 1 15 s: 93 s, or 11 s per 1,000 training patients |
+| Peak memory | 1,162 MiB, below step 2's; the preflight, which loads the package and reads only header lines, peaked at 875 MiB in the same run |
+| Added on disk | 151 MiB, all of it `OUT/proxy_network`; the results are a few kilobytes |
+
+The proxy network is `synth.SynthConfig(seed=1000)`, public synthetic data, so tuning on it costs no privacy and takes as long whatever the real data. E13 tries 3 learning rates for each arm without clipping and 4 for each clipped arm, 22 runs in all, once, before the first seed.
+
+At eICU's size (extrapolated, not measured):
+
+- Five seeds at ×1: 433 s + 4 × 93 s, about 13.5 minutes.
+- Time per seed grows with the training patients: each arm makes a fixed number of passes over every hospital's training patients, in batches of a fixed size (`fl.run`). eICU has 200,859 stays, 10.7 times the 18,846 that ×1 built; only the stays in hospitals with at least 500 get built, so the factor is smaller. If its cohort is the same share of its stays as here, a seed takes at most about 16.5 minutes and five seeds at most about 83 minutes, plus the same 5.5 minutes of tuning: under 1.5 hours. Not checked: that time grows in proportion at ×2, and how it grows with the number of hospitals (13 here; eICU has 208, of which only those with at least 500 stays are built).
+- Memory: if everything above the package's 875 MiB grew with the patients, about 3.8 GiB at eICU's size; less, since part of it is the proxy network, which doesn't grow.
+- Disk: the same 151 MiB at any size.
 
 ## What to look at afterwards (in the shareable summary)
 
