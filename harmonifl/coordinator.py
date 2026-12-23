@@ -2,7 +2,7 @@
 
 Mirrors `fl.run` step for step, but every hospital is a separate service (`node_service.py`):
 
-1. ask each node for its id and region;
+1. ask each node for its id and region (over mutual TLS, it must be the hospital its certificate names);
 2. quality gate: network death-share reference by secure aggregation, then each node's pass/fail;
 3. group passing hospitals by region (thin regions merged, `fl.make_groups`);
 4. normalisation statistics by secure aggregation per group; mean/std sent back to every node;
@@ -25,6 +25,7 @@ import json
 import pathlib
 import ssl
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
@@ -33,7 +34,7 @@ import numpy as np
 import torch
 from torch.nn.utils import parameters_to_vector
 
-from . import fl
+from . import fl, pki
 from .ledger import Ledger
 from .network import NodeInfo
 from .node_service import API, cfg_to_dict
@@ -44,10 +45,15 @@ class NodeRefused(RuntimeError):
     pass
 
 
+class NodeIdentityError(RuntimeError):
+    """A node isn't the hospital its certificate names, its certificate changed, or one hospital answered twice."""
+
+
 class NodeClient:
     """Talks to one hospital node. `http` is an httpx.Client (or FastAPI's TestClient in tests).
 
     `down` is True when the last call couldn't reach the node; `run` never calls such a node again.
+    `hospital` is the hospital the node's first certificate named, for a node under the network's CA (`load_nodes`).
     """
 
     def __init__(self, http: httpx.Client, token: str | None = None):
@@ -55,6 +61,18 @@ class NodeClient:
         self.bytes = 0
         self.meta: dict = {}
         self.down = False
+        self.hospital: int | None = None
+
+    def check_certificate(self, r: httpx.Response) -> None:
+        """Response hook: runs while the connection that carried `r` is open, so its certificate can be read."""
+        stream = r.extensions.get("network_stream")
+        tls = stream.get_extra_info("ssl_object") if stream is not None else None
+        named = pki.hospital_named(tls.getpeercert()) if tls is not None else None
+        if named is None:
+            raise NodeIdentityError(f"{r.url} came without a hospital node certificate")
+        if self.hospital not in (None, named):
+            raise NodeIdentityError(f"{r.url} came with hospital {named}'s certificate, not hospital {self.hospital}'s")
+        self.hospital = named
 
     def _call(self, method: str, path: str, body: dict | None = None) -> dict:
         headers = {"Authorization": f"Bearer {self.token}"} if self.token else {}
@@ -68,7 +86,11 @@ class NodeClient:
         if r.status_code == 403:
             raise NodeRefused(json.dumps(r.json().get("detail")))
         r.raise_for_status()
-        return r.json()
+        out = r.json()
+        if path == "/info" and self.hospital not in (None, out["hospital_id"]):
+            raise NodeIdentityError(f"{r.url} reports hospital {out['hospital_id']}, but its certificate names "
+                                    f"hospital {self.hospital}")
+        return out
 
     def get(self, path):
         return self._call("GET", path)
@@ -165,6 +187,10 @@ def run(clients: dict[str, NodeClient] | list[NodeClient], cfg: fl.FLConfig, led
     if isinstance(clients, list):
         for c in clients:
             c.meta = c.get("/info")
+        twice = {i: k for i, k in Counter(c.meta["node_id"] for c in clients).items() if k > 1}
+        if twice:  # a node listed twice, or a copy of a hospital's key answering at a second address
+            raise NodeIdentityError("; ".join(f"{i} answered for {k} entries in the node list"
+                                              for i, k in twice.items()))
         clients = {c.meta["node_id"]: c for c in clients}
     else:
         for c in clients.values():
@@ -279,10 +305,18 @@ def load_nodes(path: str | pathlib.Path) -> list[NodeClient]:
 
     With "ca", the coordinator trusts only node certificates that CA signed, and with "cert" and "key" it
     shows its own client certificate (mutual TLS, `harmonifl pki init`). File paths are relative to nodes.json.
+    Every node certificate from that CA names a hospital, and all of them name the same hosts, so the host alone
+    doesn't say which hospital answered: the first certificate a node shows fixes its hospital, every later
+    response must come with a certificate for the same hospital, and the node must report that hospital in /info.
     """
     path = pathlib.Path(path)
-    return [NodeClient(httpx.Client(base_url=n["url"], verify=_tls(n, path.parent)), n.get("token"))
-            for n in json.loads(path.read_text())]
+    clients = []
+    for n in json.loads(path.read_text()):
+        c = NodeClient(httpx.Client(base_url=n["url"], verify=_tls(n, path.parent)), n.get("token"))
+        if "ca" in n:
+            c.http.event_hooks["response"].append(c.check_certificate)
+        clients.append(c)
+    return clients
 
 
 def _tls(n: dict, base: pathlib.Path) -> ssl.SSLContext | bool:

@@ -293,3 +293,59 @@ def test_nodes_over_mutual_tls_answer_only_the_coordinator(network, frames, tmp_
             p.terminate()
         for p in procs:
             p.wait()
+
+
+def test_coordinator_accepts_a_node_only_as_the_hospital_its_certificate_names(network, tmp_path, serve):
+    """Every node certificate comes from one CA and names the same hosts, so TLS alone accepts any node's key for
+    any hospital. The coordinator refuses a node that reports another hospital than its certificate names, a
+    certificate that changes partway through, and one hospital answering twice, before anything is released."""
+    a, b = network[:2]
+    net_dir, pk = pathlib.Path(a.db_path).parents[1], tmp_path / "pki"
+    pki.init(pk, [i.hospital_id for i in network])
+    procs, urls, ledgers, opened = [], {}, [], []
+    try:
+        for name, served, cert in (("a", a, a), ("b", b, b), ("a with b's key", a, b)):
+            port, key = _free_port(), pk / f"hospital-{cert.hospital_id}"
+            ledgers.append(tmp_path / f"node{len(procs)}.jsonl")
+            procs.append(subprocess.Popen(
+                [sys.executable, "-m", "harmonifl.cli", "node", "serve", "--network", str(net_dir), "--hospital",
+                 str(served.hospital_id), "--port", str(port), "--ledger", str(ledgers[-1]),
+                 "--tls-cert", f"{key}.pem", "--tls-key", f"{key}.key", "--tls-ca", str(pk / "ca.pem")]))
+            urls[name] = f"https://127.0.0.1:{port}"
+        for url in urls.values():  # wait until each node answers; TLS accepts all three, the impostor included
+            for _ in range(600):
+                try:
+                    httpx.get(url + "/v1/info", verify=_tls(pk / "ca.pem", pk / "coordinator")).raise_for_status()
+                    break
+                except httpx.TransportError:
+                    time.sleep(0.1)
+
+        def nodes(*names):
+            entries = [{"url": urls[n], "ca": "pki/ca.pem", "cert": "pki/coordinator.pem", "key": "pki/coordinator.key"}
+                       for n in names]
+            (tmp_path / "nodes.json").write_text(json.dumps(entries))
+            opened.extend(coordinator.load_nodes(tmp_path / "nodes.json"))
+            return opened[-len(names):]
+
+        cfg = fl.FLConfig(mode="flat", rounds=1, secagg="all", lr=0.3)
+        with pytest.raises(coordinator.NodeIdentityError, match=f"reports hospital {a.hospital_id}.*names hospital "
+                                                                f"{b.hospital_id}"):
+            coordinator.run(nodes("a", "b", "a with b's key"), cfg, log=lambda *_: None)
+        with pytest.raises(coordinator.NodeIdentityError, match=f"h{a.hospital_id:03d} answered for 2 entries"):
+            coordinator.run(nodes("b", "a", "a"), cfg, log=lambda *_: None)
+        client = nodes("a")[0]
+        assert client.get("/info")["hospital_id"] == client.hospital == a.hospital_id
+        client.http.base_url = urls["b"]  # the same client now reaches another hospital's node
+        with pytest.raises(coordinator.NodeIdentityError, match=f"hospital {b.hospital_id}'s certificate"):
+            client.get("/info")
+        urls["plain"] = serve(create_app(HospitalNode(a, None, tmp_path / "plain.jsonl")))[0]
+        with pytest.raises(coordinator.NodeIdentityError, match="without a hospital node certificate"):
+            nodes("plain")[0].get("/info")  # the network's CA was given, so plain HTTP is no answer
+        assert not [e for p in ledgers for e in Ledger(p).entries() if e["kind"] != "policy"]  # nothing released
+    finally:
+        for c in opened:  # a TLS connection left open holds up a node's shutdown for 30 s
+            c.http.close()
+        for p in procs:
+            p.terminate()
+        for p in procs:
+            p.wait()

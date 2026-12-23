@@ -5,6 +5,8 @@ certificate for the coordinator. A node started with `--tls-*` accepts only clie
 signed for client authentication, and only the coordinator's is; the coordinator accepts only node
 certificates this CA signed for the host it dialled. So nobody without the coordinator's key can call a
 node, not even another hospital with its own certificate, and nobody without a node key can pose as a node.
+Each node certificate names its hospital (common name `hospital-<id>`), and the coordinator accepts a node
+only as that hospital (`coordinator.load_nodes`), so one node's key can't pose as another hospital.
 
 The CA's private key exists only while `init` runs: every certificate is issued in one go and the key is
 never written, so nobody can issue another certificate later. Adding a hospital means a new `init` and new
@@ -55,6 +57,13 @@ def _cert(cn: str, key, ca_key, ca: x509.Certificate | None = None, usage=None, 
     if hosts:
         b = b.add_extension(x509.SubjectAlternativeName([_host(h) for h in hosts]), critical=False)
     return b.sign(ca_key, hashes.SHA256())
+
+
+def hospital_named(peercert: dict) -> int | None:
+    """The hospital a node certificate from `init` is for, from `ssl`'s decoded peer certificate; None for any other."""
+    names = dict(attr for rdn in peercert.get("subject", ()) for attr in rdn)
+    kind, _, h = names.get("commonName", "").partition("-")
+    return int(h) if kind == "hospital" and h.isdigit() else None
 
 
 def _save(out: pathlib.Path, stem: str, key, cert: x509.Certificate) -> None:

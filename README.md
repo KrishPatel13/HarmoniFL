@@ -57,7 +57,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 92 tests, ~3 min on a laptop
+pytest -q                                   # 93 tests, ~3 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
@@ -108,7 +108,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 | Query layer | `query.py` | Stratified counts at the detail each policy allows, fresh noise, suppression | `test_query_widens_age_bands…`, `test_query_noise_is_fresh…` |
 | Hospital node service | `node_service.py` | One hospital as an HTTP API; secure aggregation over HTTP that survives a node dying mid-round; its own ledger | `tests/test_network.py` |
 | Networked coordinator | `coordinator.py` | Gate, normalisation, hierarchical rounds and release over HTTP; carries on without a node that stops answering | `test_networked_federation_equals_in_process_simulator`, `test_networked_study_carries_on…` |
-| Mutual TLS | `pki.py` | A local CA; a server certificate per hospital node and a client certificate for the coordinator, so a node answers only the coordinator | `test_nodes_over_mutual_tls_answer_only_the_coordinator` |
+| Mutual TLS | `pki.py` | A local CA; a server certificate per hospital node and a client certificate for the coordinator, so a node answers only the coordinator, and the coordinator accepts each node only as the hospital its certificate names | `test_nodes_over_mutual_tls_answer_only_the_coordinator`, `test_coordinator_accepts_a_node_only_as…` |
 | DP synthetic data (E12) | `dpsynth.py` | One (ε, δ)-DP synthetic release per hospital (analytic Gaussian; class-conditional marginals, or pairwise marginals on a fixed public tree); synthetic vs federated vs central | `tests/test_dpsynth.py` |
 
 ## Documentation
@@ -142,7 +142,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                92 tests (pytest)
+tests/                93 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)

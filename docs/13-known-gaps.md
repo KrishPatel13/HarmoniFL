@@ -12,7 +12,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | No steward console | Privacy officers can't approve studies or browse the ledger in a UI | #11 |
 | ~~No per-hospital policy file~~ | Fixed in v0.8 ([docs/18](18-policy-and-query.md)) | Consent and code-level generalisation are Topic 2 (#16) |
 | ~~Bearer tokens, not mTLS~~ | Fixed: mutual TLS with a local CA ([docs/17](17-networked-federation.md#authentication-mutual-tls)) | — |
-| One local CA makes every key; no revocation | A hospital doesn't make its own key; replacing one certificate means new ones for everyone; a node's certificate isn't checked against the hospital id it reports; the compose file still uses tokens | Signing requests, revocation, id check (#9) |
+| One local CA makes every key; no revocation | A hospital doesn't make its own key; replacing one certificate means new ones for everyone; the compose file still uses tokens | Signing requests, revocation (#9) |
+| ~~A node's certificate isn't checked against the hospital it reports~~ | Fixed: the coordinator takes each node's hospital from its certificate and stops the study on a mismatch, a changed certificate or one hospital answering twice ([docs/17](17-networked-federation.md#authentication-mutual-tls)) | — |
 | In-process orchestration, not Flower | Not a standard framework | Stretch (#21) |
 
 ## Data and harmonisation

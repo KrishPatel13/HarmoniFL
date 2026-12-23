@@ -83,7 +83,11 @@ Nodes refuse:
 
 A node started with `--tls-cert`, `--tls-key` and `--tls-ca` serves HTTPS and completes a connection only for a client certificate the CA signed for client use. Only the coordinator's certificate is one, so another hospital can't call a node, even with its own certificate. The coordinator, given `ca`, `cert` and `key` in `nodes.json`, accepts a node only if the node's certificate comes from the same CA and names the host it dialled. Both ends are authenticated and the traffic is encrypted, so someone on the network between them can't read or change what they send (model weights, evaluation summaries, counts, normalisation statistics) or pose as either end.
 
+Every node certificate is valid for the same host names, so the CA and the host name don't say *which* hospital answered: on their own they would let any node's key pose as any hospital. Each node certificate names its hospital (common name `hospital-<id>`), so for an entry with `ca` the coordinator takes the node's hospital from the first certificate it shows (`coordinator.load_nodes`). It stops the study if the node reports another hospital in `/info`, if a later response comes with another hospital's certificate, if two entries in `nodes.json` answer as the same hospital, or if the node answers without a certificate. A copied or stolen node key can then pose only as its own hospital, and if that hospital is in the study too, the study stops.
+
 `test_nodes_over_mutual_tls_answer_only_the_coordinator` starts three real `harmonifl node serve` processes with TLS. A study over HTTPS gives the simulator's model, and the nodes drop a caller with no certificate, with a certificate from another CA, or with a hospital's own certificate; a coordinator from another network refuses the node. The three TLS flags go together: giving only some of them is an error, never a silent plain-HTTP node. A bearer token still works on top of TLS (the demo uses both). Private keys are written unencrypted, readable only by their owner.
+
+`test_coordinator_accepts_a_node_only_as_the_hospital_its_certificate_names` serves one hospital with another hospital's certificate. TLS accepts it; the coordinator refuses it before any node has released anything. The test also points a client at another hospital's node partway through, lists one hospital twice, and gives a plain-HTTP node an entry with `ca`: each stops the coordinator.
 
 ## Same answer as the simulator
 
@@ -101,7 +105,7 @@ Every node writes its own ledger (default: next to its database, `*.ledger.jsonl
 
 ## Limits
 
-- Mutual TLS uses one local CA that makes every key (a real hospital would make its own key and send a signing request), has no revocation (replacing a certificate means a new `pki init` for everyone), and doesn't check a node's certificate against the hospital id it reports in `/info` (issue #9). `docker-compose.yml` still uses bearer tokens over plain HTTP.
+- Mutual TLS uses one local CA that makes every key (a real hospital would make its own key and send a signing request) and has no revocation: replacing a certificate means a new `pki init` for everyone (issue #9). `docker-compose.yml` still uses bearer tokens over plain HTTP.
 - Every node must answer at start-up, when the coordinator asks each for its id and region. A node that stops answering later is left out for good ([above](#secure-aggregation-over-http)); it can't rejoin the same study.
 - The coordinator is trusted to send the right group membership; nodes defend only against groups that are too small.
 - Evaluation summaries are per hospital (pooled AUROC would need individual predictions to leave).
