@@ -65,7 +65,7 @@ Feasibility counts get discrete Laplace noise: an integer y with probability pro
 
 ## Privacy ledger (`ledger.py`)
 
-An append-only JSON-lines file. Every count query, non-DP statistic, model release and audit result gets an entry with ε, δ, accountant, unit of privacy, noise multiplier, sample rate, steps and the number of private runs. Each entry stores the SHA-256 hash of the previous one, so silent edits are detectable (`test_ledger_chain_detects_tampering`). The privacy statement is generated from the ledger, not written by hand. An example is in [results/demo_privacy_statement.md](results/demo_privacy_statement.md).
+An append-only JSON-lines file. Every count query, non-DP statistic, model release and audit result gets an entry with ε, δ, accountant, unit of privacy, noise multiplier, sample rate, steps and the number of private runs. Each entry stores the SHA-256 hash of the previous one, so an entry edited with its hash left as it was is detected (`test_ledger_chain_detects_tampering`). The hashes have no key, so whoever writes the ledger can also rewrite it and hash it again, or drop its last entries, and it still verifies ([docs/22](22-how-it-works.md#8-ledger-a-record-of-every-release-and-the-statement-made-from-it), [known gaps](13-known-gaps.md#privacy-doc)). The privacy statement is generated from the ledger, not written by hand. An example is in [results/demo_privacy_statement.md](results/demo_privacy_statement.md).
 
 ## Audits (`audit/`)
 

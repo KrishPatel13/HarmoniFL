@@ -126,7 +126,7 @@ print("edited copy intact:", Ledger("runs/net/edited.jsonl").verify())
 EOF
 ```
 
-It prints `edited copy intact: False`. The same `Ledger` reads the other ledgers you made: `runs/demo/ledger.jsonl` (model releases, synthetic releases and audits; `privacy_statement.md` is its statement), `runs/network_demo/run/ledger.jsonl` (the coordinator's) and `runs/network_demo/network/h001/omop.ledger.jsonl` (hospital 1's own).
+It prints `edited copy intact: False`. The same `Ledger` reads the other ledgers you made: `runs/demo/ledger.jsonl` (model releases, synthetic releases and audits; `privacy_statement.md` is its statement), `runs/network_demo/run/ledger.jsonl` (the coordinator's; its `privacy_statement()` fails for now, [docs/13](13-known-gaps.md#privacy-doc)) and `runs/network_demo/network/h001/omop.ledger.jsonl` (hospital 1's own).
 
 ## Where next
 

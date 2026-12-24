@@ -15,7 +15,7 @@ This guide explains the code. It does not give answers for the individual assess
 | 5 | Secure aggregation | `secagg.py` | [below](#5-secure-aggregation-the-sum-without-any-one-hospitals-vector) |
 | 6 | Differential privacy | `dp.py` | [below](#6-differential-privacy-a-bound-on-what-any-one-patient-can-change) |
 | 7 | Audits | `audit/` | [below](#7-audits-attacking-our-own-training-to-test-the-privacy-claims) |
-| 8 | Ledger | `ledger.py` | not written yet |
+| 8 | Ledger | `ledger.py` | [below](#8-ledger-a-record-of-every-release-and-the-statement-made-from-it) |
 | 9 | Risk card | `cds.py` | not written yet |
 
 ## 1. Harmonise: every hospital onto the same codes and units
@@ -939,3 +939,200 @@ What it shows:
 - **They audit the simulator, not a running node.** Every audit trains in process, on synthetic data, with a config the auditor chooses, and the one-run audits look only at the largest hospital's own model. Nothing audits a node over HTTP or the config a coordinator sends it, so section 6's coordinator that switches the noise off while claiming ε = 1 goes unseen. And the white-box audit isn't in `harmonifl suite` yet.
 - **Nothing acts on a result.** `run_audits` writes each result to `results.md` and the ledger, but a violation stops no release. And the privacy statement generated from the ledger lists an audit only under a model release with the same artifact id, which none of the suite's audits has (`local-dp-sgd-mechanism`, `aggregation-views` and the region's `-mlp`), so the statement shows no audit at all ([example](results/demo_privacy_statement.md), section 8, [docs/13](13-known-gaps.md#privacy-doc)).
 - **LiRA and the probe measure; they don't bound.** LiRA's AUC is an average over patients: near 0.5 it says that this attack does little against most patients, not that it does nothing against every one. With 8 models each target has 7 shadows, so each patient's two Gaussians rest on about 3 or 4 models each, which is why the code fits one spread to all patients' in-scores and one to their out-scores, not one per patient. The probe uses one analytic attack on the first layer, exact for one patient and crude for sums, and its score depends on how many patients it is compared with (the example). Optimisation-based attacks, such as Zhu et al.'s (2019), which the probe's docstring cites, aren't run.
+
+## 8. Ledger: a record of every release, and the statement made from it
+
+**What it does.** It keeps a record of what leaves the hospitals' data: one JSON object per line in a file that the code only ever appends to. `harmonifl.ledger.Ledger.append` gives each entry its number (`seq`), the time, a `kind`, the fields its caller passes, the hash of the entry before it (`prev_hash`, or "genesis" for the first) and its own hash, the SHA-256 of all of that (`harmonifl.ledger._digest`). `harmonifl.ledger.Ledger.verify` recomputes every hash and checks every link. `harmonifl.ledger.Ledger.privacy_statement` turns the entries into the privacy statement, in Markdown: each model release with its guarantee, how many counts were released and the largest total ε one hospital spent on them, the policies in force, the requests refused and the releases without DP. There is no single ledger. The suite writes `ledger.jsonl` and `privacy_statement.md` in its output folder, E13 writes `calibration_ledger.jsonl`, `harmonifl query` writes `ledger.jsonl` next to the network folder, the coordinator writes `ledger.jsonl` in its output folder, and every hospital node keeps its own next to its database ([docs/17](17-networked-federation.md#each-hospitals-own-record)). One limit is enforced from the ledger as well: a hospital's count budget is read back from it.
+
+**Why.** "Show us what was released" is one of the objections HarmoniFL answers (README). A review board or a hospital's privacy officer can't check a privacy claim by reading the code, and a statement written by hand can say more than the code did. Here each release is recorded by the code that makes it, when it makes it, with the terms a reader needs to judge it (ε, δ, the accountant, the unit of privacy, σ, the clip, the steps and the number of private runs, [docs/09](09-privacy.md#privacy-ledger-ledgerpy)), and the statement is generated from those entries. Releases without DP get entries too, so the statement names them; each `policy` entry holds a policy's hash, so a release can be traced to the rules in force ([docs/18](18-policy-and-query.md)); and refusals are recorded, not hidden. The hash chain is there to make an edit to an earlier entry show. And a count budget that must survive a restart has to be read from something that keeps every count: the ledger.
+
+**Read these**, in this order:
+
+1. `harmonifl.ledger.Ledger.append` and `harmonifl.ledger._digest`: `append` reads the whole file to find the number and the last hash, then writes one line. The hash covers every field but itself, the time included, in JSON with sorted keys; `default=str` writes anything JSON can't hold as text.
+2. `harmonifl.ledger.Ledger.verify`: from "genesis", each entry's `prev_hash` must be the hash before it and its `hash` must be the hash of its own fields.
+3. `harmonifl.ledger.Ledger.privacy_statement`. It reads six kinds. A `model_release` becomes one line: no DP, a DP synthetic-data release, or DP-SGD with the largest ε of any hospital, δ, the unit of privacy, the accountant, the smallest and largest σ, the clip C, the most steps any hospital took and the number of private training runs (with more than one, the total by basic composition). `audit` entries are listed under the model release with the same `artifact_id`. `dp_count` entries are counted and their ε summed per hospital. `policy`, `refusal` and `stats_release` entries are listed. Other kinds are not read.
+4. Who writes what. In the suite: `harmonifl.experiments._load_policies` a `policy` per hospital (the policy's hash and its fields); `harmonifl.analytics.feasibility` a `dp_count` per hospital and query, or a `refusal`; `harmonifl.experiments.run_suite` a `refusal` when a policy keeps a hospital out of the study or an arm, and two `stats_release` entries, the normalisation sums and the recalibration; `harmonifl.experiments._log_release` a `model_release` per arm and seed, with each hospital's ε; `harmonifl.experiments.run_e12` a `synthetic_release` per hospital and a `model_release` per model it trains; `harmonifl.experiments.run_audits` an `audit` per result. `harmonifl.query.federated_counts`, behind `harmonifl query`, writes `dp_count` and `refusal`. `harmonifl.coordinator.run` writes a `policy` per node, with the hash the node reports, and one `model_release` at the end. A `harmonifl.node_service.HospitalNode` writes its `policy` at start-up, a `release` for everything it sends (its gate summary, every masked vector and every reveal of shares, its evaluation summary, and its ε when the coordinator asks for it through `harmonifl.node_service.HospitalNode.epsilon`), a `dp_count` per count and a `refusal` for every request its policy refuses.
+5. `harmonifl.policy.CountBudget.from_ledger`: a hospital's ε spent on counts is the sum over its `dp_count` entries, so the budget survives a restart; `feasibility`, `harmonifl query` and a node's `/count` start from it.
+6. `harmonifl.share.shareable_summary` copies the suite's `privacy_statement.md` into the shareable summary of a real-data run.
+
+The tests: `test_ledger_chain_detects_tampering` in `tests/test_privacy.py` (one entry edited, its hash left: `verify()` fails); `test_count_budget_runs_out_and_survives_restarts` and `test_feasibility_obeys_each_hospitals_policy` in `tests/test_policy_query.py`; `test_e12_runs_and_logs_one_release_per_hospital` in `tests/test_dpsynth.py`; and in `tests/test_network.py`, `test_networked_study_carries_on_without_a_node_that_stops_answering`, which checks that the coordinator's `model_release` names the node that dropped out. No test rewrites the chain, shortens a ledger or generates the coordinator's or a node's statement; the example below does all three, and `test_study_guide_examples_print_what_it_shows` runs it.
+
+**A tiny example.** Section 4's six hospitals. First what the suite writes, through its own functions: the policies in force (hospital 3 allows only 0.15 of ε for counts), two feasibility counts at ε = 0.1, E7 at ε = 3 and the input-canary audit with the noise off; then the chain and the statement; then three edits to copies of the file; and last the same hospitals as nodes, given one DP round by a coordinator, and the ledgers that leaves:
+
+```python
+import json
+import pathlib
+import tempfile
+from collections import Counter
+from dataclasses import replace
+
+import duckdb
+from fastapi.testclient import TestClient
+
+from harmonifl import analytics, cohort, coordinator, dp, experiments, fl, policy, synth
+from harmonifl.audit import onerun
+from harmonifl.ledger import Ledger, _digest
+from harmonifl.network import build_network
+from harmonifl.node_service import HospitalNode, create_app
+from harmonifl.vocab import Vocabulary
+
+work = tempfile.TemporaryDirectory()  # the hospitals' databases, policies and ledgers, removed at the end
+tables = synth.generate(synth.SynthConfig(seed=1, regions={"Midwest": 3, "West": 3}, n_unknown_region=0,
+                                          stays_per_hospital=(150, 250)))  # section 4's six hospitals
+infos = build_network(tables, work.name, fhir_regions=())
+frames = {}
+for i in infos:
+    con = duckdb.connect(i.db_path, read_only=True)
+    frames[i.hospital_id] = cohort.build(con, Vocabulary())
+    con.close()
+nodes = [fl.Node(i, frames[i.hospital_id]) for i in infos]
+
+# Policy files as `harmonifl policy init` writes them, except that hospital 3 allows only 0.15 for counts
+policy.write_defaults(f"{work.name}/policies", [i.hospital_id for i in infos])
+policy.Policy(hospital_id="3", count_epsilon_budget=0.15).save(f"{work.name}/policies/3.json")
+
+# What the suite writes, through its own functions: the policies, two feasibility counts, a DP model, an audit
+ledger = Ledger(f"{work.name}/ledger.jsonl")
+policies = experiments._load_policies(pathlib.Path(work.name, "policies"), infos, ledger)
+dbs = {f"h{i.hospital_id:03d}": i.db_path for i in infos}
+by_node = {f"h{i.hospital_id:03d}": policies[str(i.hospital_id)] for i in infos}
+for _ in range(2):  # each hospital's noisy count, 0.1 of its budget each time
+    analytics.feasibility(dbs, cohort.CohortSpec(), epsilon=0.1, ledger=ledger, policies=by_node)
+base = experiments.BASE
+e7 = replace(base, secagg="regional", rounds=base.rounds // 2, region_rounds=2, lr=experiments.DP_LR,
+             dp=dp.DPConfig(3.0))
+experiments._log_release(ledger, "E7 patient-level DP eps=3 seed0", fl.run(nodes, e7), nodes,
+                         "patient (first ICU stay)")
+audit = onerun.run([fl.Node(i, frames[i.hospital_id]) for i in infos],
+                   fl.FLConfig(mode="local", model="mlp", rounds=60, lr=1.0, select_best=False,
+                               dp=dp.DPConfig(noise_multiplier=0.0)))
+ledger.append("audit", artifact_id="local-dp-sgd-mechanism", test="one_run_no_noise", result=audit)  # as run_audits
+
+entries = ledger.entries()
+print(f"{len(entries)} entries:", ", ".join(f"{n} {k}" for k, n in Counter(e["kind"] for e in entries).items()))
+refusal = next(e for e in entries if e["kind"] == "refusal")
+print(f"entry {refusal['seq']}'s keys:", ", ".join(refusal))
+print(f"  {refusal['kind']}: hospital {refusal['hospital']}, {refusal['rule']}, {refusal['reason']}")
+print("the first entry's prev_hash:", entries[0]["prev_hash"], "| every other is the hash of the entry before:",
+      all(b["prev_hash"] == a["hash"] == _digest(a) for a, b in zip(entries, entries[1:])))
+print("verify():", ledger.verify())
+print(ledger.privacy_statement(), end="")
+print("--- end of the statement ---")
+
+
+def copy(name, edited):  # a copy of the ledger, one JSON line per entry, as Ledger.append writes them
+    path = pathlib.Path(work.name, f"{name}.jsonl")
+    path.write_text("".join(json.dumps(e, default=str) + "\n" for e in edited))
+    return Ledger(path)
+
+
+def rechain(edited):  # what anyone who can write the file can do: number and hash every entry again
+    prev = "genesis"
+    for seq, e in enumerate(edited):
+        e["seq"], e["prev_hash"] = seq, prev
+        e["hash"] = prev = _digest(e)
+    return edited
+
+
+one = [dict(e) for e in entries]
+one[6]["epsilon"] = 0.01  # h001's first count, made to look cheaper
+print(f"{'one epsilon edited, hashes left as they were:':58}verify() {copy('edited', one).verify()}")
+gap = [dict(e) for e in entries if e["kind"] != "refusal"]  # the refusal taken out, nothing hashed again
+print(f"{'the refusal removed, hashes left as they were:':58}verify() {copy('gap', gap).verify()}")
+fewer = rechain([dict(e) for e in entries if e["kind"] != "refusal"])
+rechained = copy("rechained", fewer)
+print(f"{'the refusal removed, the chain recomputed:':58}verify() {rechained.verify()},"
+      f" a refusal in the statement: {'refused' in rechained.privacy_statement()}")
+short = copy("truncated", entries[:6])  # the last entries dropped: only the policies are left
+print(f"{'everything after the policies dropped:':58}verify() {short.verify()}")
+for name, led in (("the whole ledger", ledger), ("the shortened one", short)):  # h003 asked for a third count
+    spent = policy.CountBudget.from_ledger(policies["3"], led, "h003").spent
+    third = analytics.feasibility({"h003": dbs["h003"]}, cohort.CohortSpec(), epsilon=0.1, ledger=led,
+                                  policies={"h003": policies["3"]})
+    print(f"  h003's count budget spent, read back from {name}: {spent:g}; a third count refused:"
+          f" {bool(third['refusals'])}")
+
+# The same six hospitals as nodes behind their own API, and one DP round from a coordinator, at eps = 3
+hospitals = {f"h{i.hospital_id:03d}": HospitalNode(i, policies[str(i.hospital_id)],
+                                                   f"{work.name}/h{i.hospital_id:03d}.ledger.jsonl") for i in infos}
+api = {h: coordinator.NodeClient(TestClient(create_app(node))) for h, node in hospitals.items()}
+network = Ledger(f"{work.name}/coordinator.ledger.jsonl")
+coordinator.run(api, replace(e7, rounds=1, region_rounds=1), network, log=lambda *a: None)
+print("the coordinator's ledger:", ", ".join(f"{n} {k}" for k, n in Counter(
+    e["kind"] for e in network.entries()).items()), "| verify():", network.verify())
+try:
+    network.privacy_statement()
+except TypeError as error:
+    print("  its privacy statement: TypeError:", error)
+own = hospitals["h001"].ledger.entries()
+print(f"h001's own ledger: {len(own)} entries:", ", ".join(f"{n} {w}" for w, n in Counter(
+    e.get("what", e["kind"]) for e in own).items()))
+print("  epsilon it recorded:", " ".join(f"{e['epsilon']:.4f}" for e in own if "epsilon" in e))
+print(hospitals["h001"].ledger.privacy_statement(), end="")
+work.cleanup()
+```
+
+Output:
+
+```text
+20 entries: 6 policy, 11 dp_count, 1 refusal, 1 model_release, 1 audit
+entry 14's keys: seq, ts, kind, hospital, rule, reason, request, policy_hash, prev_hash, hash
+  refusal: hospital 3, count_epsilon_budget, spent 0.1 + 0.1 > budget 0.15
+the first entry's prev_hash: genesis | every other is the hash of the entry before: True
+verify(): True
+# Privacy statement (generated from the ledger)
+
+Ledger integrity: verified (20 entries).
+
+## Model releases
+- `E7 patient-level DP eps=3 seed0`: (3.00, 1e-05)-DP per hospital; unit of privacy: patient (first ICU stay); accountant: RDP (Opacus); noise multiplier 2.95-4.07; clipping C=1.0; 120 steps max; private training runs: 1.
+
+## Federated analytics
+- 11 DP count releases (discrete Laplace, sensitivity 1, small cells suppressed); worst per-hospital total epsilon by basic composition: 0.20.
+
+## Hospital policies in force
+- hospital 1: policy `8d1f85d23f33`
+- hospital 2: policy `9b7dd4c6b298`
+- hospital 3: policy `42a924329d9a`
+- hospital 4: policy `3323030dcd2a`
+- hospital 5: policy `5758d6c2059a`
+- hospital 6: policy `f19fd9755018`
+
+## Requests refused by hospital policy
+- hospital 3 refused cohort_size count (count_epsilon_budget): spent 0.1 + 0.1 > budget 0.15
+--- end of the statement ---
+one epsilon edited, hashes left as they were:             verify() False
+the refusal removed, hashes left as they were:            verify() False
+the refusal removed, the chain recomputed:                verify() True, a refusal in the statement: False
+everything after the policies dropped:                    verify() True
+  h003's count budget spent, read back from the whole ledger: 0.1; a third count refused: True
+  h003's count budget spent, read back from the shortened one: 0; a third count refused: False
+the coordinator's ledger: 6 policy, 1 model_release | verify(): True
+  its privacy statement: TypeError: unsupported format string passed to NoneType.__format__
+h001's own ledger: 12 entries: 1 policy, 1 masked dq_reference vector, 4 secure-aggregation shares, 1 dq_summary, 1 masked norm_stats vector, 1 masked train vector, 1 masked val_loss vector, 1 model updates (training finished), 1 evaluation summary on the test split
+  epsilon it recorded: 2.9918
+# Privacy statement (generated from the ledger)
+
+Ledger integrity: verified (12 entries).
+
+## Model releases
+
+## Hospital policies in force
+- hospital 1: policy `8d1f85d23f33`
+```
+
+What it shows:
+
+- The suite's functions wrote 20 entries: a `policy` per hospital, a `dp_count` per hospital and query, a `refusal` when hospital 3's second count would have taken it to 0.2 of its 0.15, the model and the audit. An entry carries the fields its writer passed (a refusal: the hospital, the rule, the reason, the request and the policy's hash) between its number, time and kind and its two hashes. The first entry links to "genesis", every later one to the hash of the entry before.
+- The statement gives E7's guarantee per hospital at the largest ε of the six, 3.00 when rounded; σ from 2.95 (h004) to 4.07 (the four smallest hospitals) and 120 steps, h004's, as in section 6. Then 11 counts, at most 0.20 for any one hospital (h003 spent 0.1); the six policies by the first 12 characters of their hash; and hospital 3's refusal.
+- The audit is in the ledger but not in the statement, which lists an audit only under a model release with the same artifact id. As in the suite, the audit is recorded as `local-dp-sgd-mechanism`, which no model release is (section 7, [docs/13](13-known-gaps.md#privacy-doc)).
+- An edit that leaves the hashes as they were breaks the chain: `verify()` is False, as `test_ledger_chain_detects_tampering` checks. So does removing an entry, because the next entry links to the hash of the one removed. But the hashes have no key, so anyone who can write the file can compute them too: with the refusal removed and every entry hashed again, `verify()` is True, and the statement says "verified" and shows no refusal. Dropping the last entries needs no hashing at all, since each entry left still links to the one before. With only the policies left the ledger verifies, and h003's count budget, read back from it, is unspent, so a third count is answered where the whole ledger refuses it.
+- Over the network, the coordinator's ledger holds a `policy` per node, with the hash the node reported, and one `model_release`, which `coordinator.run` writes with σ and the steps as None, since no node sends them. Its privacy statement then stops with a TypeError, because the statement formats σ as a number for every DP model. `scripts/network_demo.sh` trains at ε = 3, so the statement of its coordinator's ledger, which [docs/20](20-tutorial.md) step 7 reads with the same `Ledger`, fails the same way.
+- h001's own ledger records everything it sent: its share of the gate's network totals, its normalisation sums, its update and its validation loss, each as a masked vector with its reveal of shares; its gate summary; its ε (2.9918, for this one-round plan); and its evaluation summary. Its statement shows none of it, only its policy: the statement reads `model_release`, `audit`, `dp_count`, `policy`, `refusal` and `stats_release` entries, and a node records what it sends as `release`.
+
+**What it does not protect.**
+
+- **The chain shows an edit only to someone who kept a hash from before it.** The hashes are plain SHA-256, with no key, and the last one is kept nowhere but in the file. So whoever can write a ledger can change or remove entries and hash the rest again, or drop the last entries, and it still verifies (the example). That covers the coordinator's ledger, which the study team writes and a review board reads, and a node's, whose count budget comes back unspent when its counts are dropped. Handing each new last hash to someone who doesn't write the ledger, such as the review board or the hospitals, or signing it, would make a rewrite show. It hasn't been done ([docs/13](13-known-gaps.md#privacy-doc)).
+- **It records what its writer says, when the writer records it.** The coordinator records the ε and the policy hash each node reports, and nothing compares the coordinator's ledger with the nodes'. `ts` is the writing machine's local time, without a time zone. A release that no code records isn't there: in the suite, the gate's summaries and the network totals they are measured against (section 2) and the validation loss that chooses each round (section 4) leave the hospitals without DP and get no entry; only the normalisation sums and the recalibration are recorded as releases without DP. A node's ε reaches its ledger only when the coordinator asks for it (section 6).
+- **The statement isn't the whole ledger.** It leaves out the suite's audits (above), every `release` entry, so a node's statement shows nothing the node sent, its ε included, and E12's `synthetic_release` entries, whose model releases carry the guarantee. It gives each model's ε on its own: unlike the counts' ε, the training ε of models trained on the same patients isn't added up. And from the coordinator's ledger after a DP run it gives nothing at all (the example). Writing σ and the steps as not reported, and listing a node's releases, would close the last two ([docs/13](13-known-gaps.md#privacy-doc)).
+- **It isn't anonymous.** No patient row goes into a ledger, but hospital ids, policies, each hospital's ε and the hospitals in each group do. The statement's σ range and its most steps are single hospitals' values that follow from their training-set sizes: 120 steps is 20 epochs of 6 batches of 32, so h004 has 161 to 192 training patients. `harmonifl share` copies the statement into the shareable summary of a real-data run, where E13's figures are each held to at least 4 hospitals ([docs/21](21-calibration-study.md#run), [docs/13](13-known-gaps.md#privacy-doc)).
