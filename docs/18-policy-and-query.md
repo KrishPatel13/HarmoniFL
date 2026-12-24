@@ -26,7 +26,7 @@ One JSON file per hospital, `NETWORK/policies/<hospital_id>.json`:
 | `min_cell` | Smallest count that may be released | feasibility counts, query answers, a node's evaluation summary (test-set size and death rate) |
 | `count_epsilon_budget` | Total ε for count queries, across restarts (read back from the ledger) | feasibility counts, query answers |
 | `require_dp_training` | Refuse training runs without DP | training |
-| `max_training_epsilon` | Largest per-run ε accepted (`null` = any) | training |
+| `max_training_epsilon` | Largest per-run ε accepted (`null` = any). It is checked against the target ε the coordinator sends, not against the δ, noise multiplier or number of training requests that set the noise ([docs/13](13-known-gaps.md#privacy-doc)) | training |
 | `min_secagg_k` | Smallest secure-aggregation group this hospital joins | training, and every secure sum on a node |
 | `min_age_band_years` | Narrowest age band a query answer may use | query answers |
 | `allowed_outputs` | Which kinds of release are allowed | everything |

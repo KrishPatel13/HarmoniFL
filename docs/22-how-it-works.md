@@ -13,7 +13,7 @@ This guide explains the code. It does not give answers for the individual assess
 | 3 | Cohort and features | `cohort.py` | [below](#3-cohort-and-features-the-same-query-at-every-hospital-one-row-per-patient) |
 | 4 | Federated learning | `fl.py` | [below](#4-federated-learning-one-model-trained-where-the-rows-are) |
 | 5 | Secure aggregation | `secagg.py` | [below](#5-secure-aggregation-the-sum-without-any-one-hospitals-vector) |
-| 6 | Differential privacy | `dp.py` | not written yet |
+| 6 | Differential privacy | `dp.py` | [below](#6-differential-privacy-a-bound-on-what-any-one-patient-can-change) |
 | 7 | Audits | `audit/` | not written yet |
 | 8 | Ledger | `ledger.py` | not written yet |
 | 9 | Risk card | `cds.py` | not written yet |
@@ -618,3 +618,169 @@ What it shows:
 - **Small groups.** It protects only as many hospitals as are in the sum, and a sum over one hospital is that hospital's vector, as the example shows. `min_k` keeps that out of training, but the normalisation and recalibration sums call `secure_sum` with `min_k=1`, and so does training under `thin_policy="keep"`. With the default merge every group has at least `min_k` hospitals unless the whole network has fewer, so this happens in E9's `keep` arm: on the demo network, with `min_k` = 4, the hospital with no region is a group of its own there, and its updates and its normalisation sums reach the aggregator exactly; the run lists it among its thin groups. If the hospitals have policy files (`harmonifl policy init`), each one's `min_secagg_k`, 3 by default, leaves it and the Northeast's two out of that arm instead ([docs/18](18-policy-and-query.md)), and over HTTP a node refuses such a group itself.
 - **A coordinator that cheats.** The threat model is an honest-but-curious aggregator: one that follows the protocol and only studies what it holds. Over HTTP every node's public keys reach the other nodes through the coordinator, and nodes never talk to each other, so a node can't tell its peers' keys from keys the coordinator made. It checks the threshold and the size of the group, not who the members are. A coordinator that gave one node encryption keys of its own in place of its peers' could open the shares the node sealed for them, rebuild its mask key and its seed, and remove every mask from its vector, as the example's last line does to h001. One that listed members of its own making would hold their shares the same way. Each member signing its keys for each sum with the key of its hospital certificate, checked by every other member, would stop both; it hasn't been done ([docs/13](13-known-gaps.md#privacy-doc), [docs/17](17-networked-federation.md#limits)). Mutual TLS doesn't help here: it protects what travels between a node and the coordinator from everyone but the coordinator.
 - **What a hospital puts in.** The aggregator can't look inside a masked vector, so it can't check one: a hospital can send any values below 2^30, and nobody can tell which hospital did (section 4). Malicious hospitals are outside the threat model ([docs/03](03-design-rationale.md#threat-model)).
+
+## 6. Differential privacy: a bound on what any one patient can change
+
+**What it does.** Inside each hospital, it trains with DP-SGD instead of plain SGD (section 4), through Opacus, so that what is computed from the hospital's training patients (its updates, every sum they go into and the released model) says little about whether any one of them was there. At every step each training patient joins the batch independently with probability q (Poisson sampling). Each patient's gradient, over all 75 weights together, is scaled down to a length of at most C = 1 (`max_grad_norm`); the clipped gradients are summed; Gaussian noise with standard deviation σ·C is added to every coordinate of the sum; and the result is divided by the expected batch size before the step. Before training, each hospital chooses its own noise multiplier σ so that the steps it plans to take, at its rate q, reach the target ε at δ = 10⁻⁵ under the Rényi DP (RDP) accountant; after training, the accountant gives the ε it actually spent, from σ, q and the steps it took. The suite's DP arms are E6 (every stay), E7 at ε = 1, 3 and 8, E9 at ε = 3 and E11 (E7 at ε = 3 with site intercepts), and E13 has its own ([docs/21](21-calibration-study.md)). On a hospital node the batches and the noise come from the operating system's cryptographic generator; in the simulator they come from torch's generator, seeded with the run's seed, so that every number can be reproduced.
+
+**Why.** Secure aggregation (section 5) hides one hospital's update inside its region's sum, but the sums and the models are still exact functions of the patients, and they leak. From a regional secure sum the gradient-inversion probe still comes closer to a real patient than a random guess (cosine similarity 0.504 against 0.234), and without DP a membership-inference attack (LiRA) tells training patients from others somewhat better than chance (AUC 0.577, against 0.492 at ε = 3) ([docs/09](09-privacy.md#audits-audit)). DP bounds what anything computed from a hospital's training patients can reveal about any one of them, whoever looks: the regional aggregator, the coordinator, or anyone who later queries the released model. Each piece has a job. Clipping limits how far one patient can move a step to C, whatever that patient's values. Noise on the scale of that largest move hides whether the patient was in the batch at all. Poisson sampling puts each patient in only a share q of the steps, which the accountant counts in the patient's favour. And the accountant adds up what every step gives away into one (ε, δ) for the whole run. The noise goes in inside the hospital, before anything leaves, so the guarantee doesn't rest on any aggregator, and section 3's one row per patient makes it a guarantee per patient. DP also assumes that nobody can predict the noise: noise drawn from the run's seed, which the coordinator chooses, could be regenerated and subtracted, so a node draws its own. The price: on the 15-hospital synthetic network over 3 seeds, E7 at ε = 3 ranks patients at 0.698 AUROC against 0.729 for E5, the same training without DP ([docs/10](10-experiments-and-results.md)), and E13 finds the larger cost in calibration, caused mostly by the clipping ([docs/21](21-calibration-study.md)).
+
+**Read these**, in this order:
+
+1. `harmonifl.dp.DPConfig`: a run's target `epsilon` per hospital for the whole run (3 by default), `delta` (10⁻⁵), `max_grad_norm`, the clip C (1.0), and `noise_multiplier`, which sets σ instead of calibrating it: 0 for the audits' no-noise runs and E13's clipping-only arm.
+2. `harmonifl.dp.steps_per_epoch` and `harmonifl.dp.sample_rate`: a hospital with n training patients and batches of B takes ⌈n/B⌉ steps an epoch, each at q = 1/⌈n/B⌉, the rate Opacus gives a data loader with that batch size. `harmonifl.dp.noise_for_target` asks Opacus' `get_noise_multiplier` for a σ whose ε over the planned steps is at most the target and within 0.01 of it; `harmonifl.dp.epsilon_spent` asks Opacus' RDP accountant for the ε of a σ, a q and a number of steps.
+3. `harmonifl.fl._setup_dp`, called before the first round: each hospital's q, its planned steps (`rounds` × `region_rounds` × `local_epochs` × its steps per epoch) and its σ; it also sets the hospital's count of steps to 0. `harmonifl.fl.local_train` with `dp` set: Opacus' `PrivacyEngine.make_private`, with Poisson sampling, wraps the model, the optimizer and the data, and every step adds 1 to the count, an empty batch too. `harmonifl.fl._epsilons`: each hospital's ε from its σ, q and the steps it took.
+4. On a hospital node, `harmonifl.node_service.HospitalNode.setup_training` runs `_setup_dp` on the config the coordinator sends. The `train` operation first calls `harmonifl.policy.Policy.check_training`, which refuses training without DP when the hospital's policy requires DP, and a target ε above its `max_training_epsilon`; then it calls `local_train` with no seed, so `harmonifl.dp.OSPoissonLoader` draws the batches and `harmonifl.dp.OSNoiseDPOptimizer` the noise, through `harmonifl.dp.os_gaussian`, both from the operating system ([docs/09](09-privacy.md#patient-level-differential-privacy-dppy-flpy)). `harmonifl.node_service.HospitalNode.epsilon`, behind `/train/epsilon`, gives the ε spent and records it in the node's ledger.
+5. In the suite, `harmonifl.experiments.run_suite` builds the DP arms, and `harmonifl.experiments._tuned` has them choose their learning rate from `harmonifl.experiments.DP_LR_GRID` on a public synthetic proxy network and then train once on the real hospitals, so the ε reported covers the one private run; three learning rates tried on the real patients could cost up to three times as much. `harmonifl.experiments._log_release` records each DP model in the ledger with every hospital's ε, δ, the smallest and largest σ, C and the most steps (section 8). E13's arms, the clipping-only control among them, are built by `harmonifl.calstudy.make_arms`.
+
+The tests are in `tests/test_privacy.py`: `test_dp_hits_target_epsilon`, `test_node_dp_noise_has_the_size_of_opacus_noise`, `test_os_gaussian_is_normal_and_comes_only_from_the_os`, `test_os_poisson_loader_keeps_opacus_batches_and_never_exceeds_its_rate` and `test_dp_arms_tune_on_proxy_and_train_once`; `test_dp_sgd_clips_each_patient_at_the_arms_clip_norm` in `tests/test_calstudy.py`; and over HTTP, in `tests/test_network.py`, `test_node_draws_dp_sampling_and_noise_from_fresh_randomness`, `test_node_dp_randomness_comes_only_from_the_os`, `test_node_policy_refuses_training_above_its_epsilon` and `test_networked_federation_equals_in_process_simulator`, which under DP checks that each node's ε is the simulator's. No test checks a DP-SGD step against its formula, which patients the clipping holds back, or what a node accepts in a coordinator's config; the example below shows all three, and `test_study_guide_examples_print_what_it_shows` runs it.
+
+**A tiny example.** Section 4's six hospitals. First each hospital's σ under E7's plan; then one DP-SGD step done by hand, next to Opacus'; then E7 at ε = 3 in the simulator, and whom the clipping holds back in its model; then the same training request twice; and last, the three Midwest hospitals as nodes behind their own API, under policies that require DP and allow at most ε = 3, given configs by a coordinator:
+
+```python
+import tempfile
+from dataclasses import replace
+
+import duckdb
+import numpy as np
+import torch
+from fastapi.testclient import TestClient
+from torch.nn.utils import parameters_to_vector
+
+from harmonifl import cohort, coordinator, dp, experiments, fl, synth
+from harmonifl.network import build_network
+from harmonifl.node_service import HospitalNode, cfg_to_dict, create_app
+from harmonifl.policy import Policy
+from harmonifl.vocab import Vocabulary
+
+work = tempfile.TemporaryDirectory()  # the hospitals' databases and the nodes' ledgers, removed at the end
+tables = synth.generate(synth.SynthConfig(seed=1, regions={"Midwest": 3, "West": 3}, n_unknown_region=0,
+                                          stays_per_hospital=(150, 250)))  # section 4's six hospitals
+infos = build_network(tables, work.name, fhir_regions=())
+frames = {}
+for i in infos:
+    con = duckdb.connect(i.db_path, read_only=True)
+    frames[i.hospital_id] = cohort.build(con, Vocabulary())
+    con.close()
+nodes = [fl.Node(i, frames[i.hospital_id]) for i in infos]
+mean, std = fl.federated_normalization(nodes, fl.make_groups(nodes, fl.FLConfig()), use_secagg=False)
+
+# E7's plan, as the suite builds it: 10 national rounds of 2 regional rounds, one epoch each, batches of 32
+base = experiments.BASE
+e7 = replace(base, secagg="regional", rounds=base.rounds // 2, region_rounds=2, lr=experiments.DP_LR,
+             dp=dp.DPConfig(3.0))
+print(f"{'hospital':9}{'train':>5}{'q':>6}{'steps':>7}{'sigma at eps = 1':>18}{'3':>6}{'8':>6}{'batch':>7}"
+      f"{'noise SD at eps = 3':>21}")
+for n in nodes:
+    q = dp.sample_rate(n.n(), e7.batch_size)
+    steps = e7.rounds * e7.region_rounds * e7.local_epochs * dp.steps_per_epoch(n.n(), e7.batch_size)
+    sigma = [dp.noise_for_target(dp.DPConfig(e), q, steps) for e in (1.0, 3.0, 8.0)]
+    batch = int(n.n() * q)  # Opacus' expected batch size
+    rate = f"1/{round(1 / q)}"
+    print(f"{n.id:9}{n.n():>5}{rate:>6}{steps:>7}{sigma[0]:>18.2f}{sigma[1]:>6.2f}{sigma[2]:>6.2f}{batch:>7}"
+          f"{sigma[1] * e7.dp.max_grad_norm / batch:>21.3f}")
+
+# One DP-SGD step by hand: every patient in the batch (q = 1) and no noise, so the step is exact
+n = nodes[3]  # h004
+torch.manual_seed(0)
+w0 = parameters_to_vector(fl.make_model("logreg", len(fl.FEATURES)).parameters()).detach().numpy().astype(float)
+one = fl.FLConfig(mode="flat", lr=0.5, batch_size=10 ** 6, dp=dp.DPConfig(noise_multiplier=0.0))
+fl._setup_dp([n], one)  # sigma 0
+X = np.hstack([n.X["train"].numpy(), np.ones((n.n(), 1))])  # 74 features and a 1 for the intercept
+g = (1 / (1 + np.exp(-X @ w0)) - n.y["train"])[:, None] * X  # each patient's gradient of its log-loss
+norm = np.linalg.norm(g, axis=1)
+clipped = g * np.minimum(1, one.dp.max_grad_norm / (norm + 1e-6))[:, None]  # as Opacus clips
+step = w0 - one.lr * clipped.sum(0) / n.n()  # summed, noise added (none here), over the expected batch
+print("the step by hand equals fl.local_train's:", np.allclose(step, fl.local_train(n, w0, one, round_seed=0)))
+print(f"gradients longer than C = 1 before training: {(norm > 1).sum()} of {n.n()}, median {np.median(norm):.2f}")
+
+# E7 at eps = 3 in the simulator: each hospital's epsilon from its accountant, and whom the clipping holds back
+res = fl.run(nodes, e7)
+print("E7, epsilon spent:", " ".join(f"{h} {e:.4f}" for h, e in res.epsilons.items()))
+y = np.concatenate([m.y["train"] for m in nodes])
+X = np.hstack([np.concatenate([m.X["train"].numpy() for m in nodes]), np.ones((len(y), 1))])
+norm = np.linalg.norm((1 / (1 + np.exp(-X @ res.weights)) - y)[:, None] * X, axis=1)
+print(f"E7's model, gradients longer than C: {(norm[y == 1] > 1).sum()} of {int(y.sum())} deaths,"
+      f" {(norm[y == 0] > 1).sum()} of {int((y == 0).sum())} survivors")
+
+# The same training request twice: the simulator seeds torch with the run's seed; a hospital node uses the OS
+same = [np.array_equal(fl.local_train(n, w0, e7, s), fl.local_train(n, w0, e7, s)) for s in (7, None)]
+print(f"the same request twice gives the same update: simulator {same[0]}, hospital node {same[1]}")
+
+# The three Midwest hospitals as nodes, under policies that require DP and allow at most eps = 3
+hospitals = {}
+for i in infos[:3]:
+    policy = Policy(hospital_id=str(i.hospital_id), require_dp_training=True, max_training_epsilon=3.0)
+    hospitals[f"h{i.hospital_id:03d}"] = HospitalNode(i, policy, f"{work.name}/h{i.hospital_id}.ledger.jsonl")
+api = {h: coordinator.NodeClient(TestClient(create_app(node))) for h, node in hospitals.items()}
+for c in api.values():
+    c.post("/normalize", {"mean": mean.tolist(), "std": std.tolist()})
+
+
+def study(cfg, requests):  # what a coordinator sends: a config, then training requests
+    for c in api.values():
+        c.post("/train/setup", {"cfg": cfg_to_dict(cfg)})
+    try:
+        for r in range(requests):
+            coordinator.secure_sum(api, "train", f"r{r}", {"weights": w0.tolist(), "round": r, "tau": 0})
+    except coordinator.NodeRefused as refused:
+        return f"refused {refused}"
+    return (f"sigma {' '.join(f'{h.node.sigma:.2f}' for h in hospitals.values())}, epsilon spent "
+            + " ".join(f"{h.epsilon():.2f}" for h in hospitals.values()))  # each node's own accountant
+
+
+print(f"{'as planned, eps = 3:':44}{study(e7, 20)}")
+print(f"{'claims eps = 8:':44}{study(replace(e7, dp=dp.DPConfig(8.0)), 1)}")
+print(f"{'claims eps = 1 with noise multiplier 0:':44}"
+      f"{study(replace(e7, dp=dp.DPConfig(1.0, noise_multiplier=0.0)), 1)}")
+print(f"{'claims eps = 1 at delta = 0.5:':44}{study(replace(e7, dp=dp.DPConfig(1.0, delta=0.5)), 20)}")
+print(f"{'  the same noise and steps at delta = 1e-5:':44}" + " ".join(
+    f"{dp.epsilon_spent(h.node.sigma, dp.sample_rate(h.node.n(), e7.batch_size), h.node.steps, 1e-5):.2f}"
+    for h in hospitals.values()))
+print(f"{'claims eps = 1 for 1 round, asks 20 times:':44}"
+      f"{study(replace(e7, rounds=1, region_rounds=1, dp=dp.DPConfig(1.0)), 20)}")
+print(f"{'then a new setup:':44}{study(e7, 0)}")
+work.cleanup()
+```
+
+Output:
+
+```text
+hospital train     q  steps  sigma at eps = 1     3     8  batch  noise SD at eps = 3
+h001        82   1/3     60             10.70  4.07  1.88     27                0.151
+h002       113   1/4     80              9.30  3.55  1.67     28                0.127
+h003        69   1/3     60             10.70  4.07  1.88     23                0.177
+h004       176   1/6    120              7.58  2.95  1.43     29                0.102
+h005        74   1/3     60             10.70  4.07  1.88     24                0.170
+h006        79   1/3     60             10.70  4.07  1.88     26                0.157
+the step by hand equals fl.local_train's: True
+gradients longer than C = 1 before training: 176 of 176, median 3.89
+E7, epsilon spent: h001 2.9916 h002 2.9998 h003 2.9916 h004 2.9961 h005 2.9916 h006 2.9916
+E7's model, gradients longer than C: 51 of 52 deaths, 149 of 541 survivors
+the same request twice gives the same update: simulator True, hospital node False
+as planned, eps = 3:                        sigma 4.07 3.55 4.07, epsilon spent 2.99 3.00 2.99
+claims eps = 8:                             refused {"hospital": "1", "rule": "max_training_epsilon", "reason": "epsilon 8 > allowed 3"}
+claims eps = 1 with noise multiplier 0:     sigma 0.00 0.00 0.00, epsilon spent inf inf inf
+claims eps = 1 at delta = 0.5:              sigma 1.90 1.68 1.90, epsilon spent 0.99 0.99 0.99
+  the same noise and steps at delta = 1e-5: 7.85 7.95 7.85
+claims eps = 1 for 1 round, asks 20 times:  sigma 3.03 2.73 3.03, epsilon spent 4.29 4.15 4.29
+then a new setup:                           sigma 4.07 3.55 4.07, epsilon spent 0.00 0.00 0.00
+```
+
+What it shows:
+
+- σ depends on the target ε, δ, q and the number of steps, not on the patients' values. E7 trains each hospital for 20 epochs. The four hospitals with 69 to 82 training patients make 3 batches an epoch (q = 1/3, 60 steps) and get the same σ, 4.07 at ε = 3; h004's 176 patients make 6 (q = 1/6, 120 steps), and h004 needs less noise, 2.95: halving q helps more than doubling the steps costs. A smaller ε needs more noise: 10.70 at ε = 1 for the four small hospitals.
+- In a step, the noise on each coordinate of the batch's mean gradient is σ·C divided by the expected batch, `int(n·q)` patients: 0.102 at h004 and 0.151 to 0.177 at the four small hospitals, whose batches are smaller too (23 to 27 patients). Over all 75 coordinates that is noise of length about 0.9 to 1.5, while the batch's mean clipped gradient is at most C = 1 long, so the noise in each step is about as long as the longest step the patients' gradients could make, or longer. It averages out over the steps, and more slowly at the smallest hospitals.
+- The step by hand: each patient's gradient of its log-loss is (p − y) times its 74 features and a 1 for the intercept. Opacus scales each by C/(length + 10⁻⁶) if that is below 1, sums them, adds the noise and divides by the expected batch, here all 176 patients, since q = 1. With σ = 0 that is exactly `local_train`'s step. Before training every one of h004's 176 gradients is longer than C (median 3.89), so the clipping changes every patient's share of the step.
+- After E7's 20 epochs each hospital's accountant gives between 2.9916 and 2.9998: at most 3, and within the 0.01 that Opacus' search for σ allows. The simulator took exactly the planned steps, so what was planned is what was spent.
+- In E7's model, 51 of the 52 training deaths still have gradients longer than C, against 149 of the 541 survivors. A death the model gives a low risk has |p − y| near 1, and most survivors near 0, so the clipping holds back the deaths most, in every step. That is the reason [docs/21](21-calibration-study.md) gives, as likely, for its finding that the clipping, more than the noise, makes DP models miscalibrated: "deaths are rare and have the largest gradients, so clipping shrinks them most." Six small hospitals are too few to show the miscalibration itself.
+- The simulator seeds torch with the run's seed, so the same request gives the same update twice; a node draws its batches and its noise from the operating system, so it doesn't.
+- Through their API, the three nodes give a coordinator that follows E7's plan an ε of about 3 each, with the simulator's σ, and refuse one that asks for ε = 8, as `test_node_policy_refuses_training_above_its_epsilon` checks. The next four lines are what the policy doesn't check (below). The last shows that a new `/train/setup` starts each node's count of steps at 0 again.
+
+**What it does not protect.**
+
+- **A node takes its noise from the coordinator's config.** `/train/setup` carries the target ε, δ, a noise multiplier and the plan (rounds, regional rounds, epochs, batch size), and the node calibrates σ from all of them, while `check_training` compares only the target ε with the policy's `max_training_epsilon`. So under policies that allow at most ε = 3, the example's coordinator switches the noise off while claiming ε = 1 (σ 0, so ε is infinite); claims ε = 1 at δ = 0.5, which buys noise worth ε ≈ 7.9 at δ = 10⁻⁵ (δ is, roughly, the chance that the bound fails outright: a release that showed each patient's row with probability one half would meet ε = 0 at δ = 0.5); and plans one round, then asks for twenty (ε 4.29). The nodes train every time. Each node's accountant tells the truth afterwards, but only when asked: the ε reaches the node's ledger only when the coordinator calls `/train/epsilon`, every `/train/setup` starts the count again, and an infinite ε can't be sent at all, since JSON has no infinity (the call fails with a server error, after the ledger has recorded it). The threat model's coordinator is honest but curious and follows the protocol ([docs/09](09-privacy.md#threat-model-and-limits)), so this takes a cheating one, as section 5's key swap does; but a policy file is how a hospital sets its own limits without trusting the coordinator ([docs/18](18-policy-and-query.md)). A node that kept δ at its own value and ignored a sent noise multiplier, refused a training request that would take its ε spent past its policy's maximum, and recorded σ and its ε spent with every update it sends would close this. It hasn't been done ([docs/13](13-known-gaps.md#privacy-doc)).
+- **What isn't training.** ε covers each hospital's training patients in DP-SGD and nothing else. The validation patients choose the round and fit the recalibration without noise; the normalisation sums and the gate's values leave exactly (sections 2 and 4); and a node's evaluation metrics are exact fractions of its test counts ([docs/13](13-known-gaps.md#privacy-doc)). Every update also carries the hospital's exact number of training patients (section 5). And DP hides whether one patient was in training, not what the hospital's patients have in common: the updates still reflect its case mix and its death rate.
+- **The simulator's noise can be regenerated.** In the simulator, and so in the suite, in E13 and in the real-data run of `scripts/run_local_eicu.sh`, the batches and the noise come from torch's generator seeded with the run's seed, so that the numbers can be reproduced, and anyone with the code and the seed could regenerate the noise and take it out. There ε describes what the mechanism costs, for comparing arms. A model the suite saves (`models/E7_eps3.npz`) carries that ε in its metadata, but the ε assumes nobody knows the seed. Only a hospital node draws noise nobody can predict.
+- **One hospital's ε, one row.** Each hospital's ε is spent on its own patients. A patient treated at k hospitals has a row at each and can lose up to k·ε, and in E6's cohort a patient with k stays is protected only as k separate rows (section 3). Runs add up: the policy's `max_training_epsilon` limits one run at a time, and nothing keeps a total for training across runs, as `count_epsilon_budget` does for counts ([docs/18](18-policy-and-query.md)).
+- **The bound is the accountant's.** ε is what the RDP accountant computes for Poisson sampling at rate q, the steps counted and one row per patient. It holds if the code does what the accountant assumes; whether a node adds the noise it claims is what the white-box audit tests from outside (section 7).
