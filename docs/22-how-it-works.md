@@ -14,7 +14,7 @@ This guide explains the code. It does not give answers for the individual assess
 | 4 | Federated learning | `fl.py` | [below](#4-federated-learning-one-model-trained-where-the-rows-are) |
 | 5 | Secure aggregation | `secagg.py` | [below](#5-secure-aggregation-the-sum-without-any-one-hospitals-vector) |
 | 6 | Differential privacy | `dp.py` | [below](#6-differential-privacy-a-bound-on-what-any-one-patient-can-change) |
-| 7 | Audits | `audit/` | not written yet |
+| 7 | Audits | `audit/` | [below](#7-audits-attacking-our-own-training-to-test-the-privacy-claims) |
 | 8 | Ledger | `ledger.py` | not written yet |
 | 9 | Risk card | `cds.py` | not written yet |
 
@@ -784,3 +784,158 @@ What it shows:
 - **The simulator's noise can be regenerated.** In the simulator, and so in the suite, in E13 and in the real-data run of `scripts/run_local_eicu.sh`, the batches and the noise come from torch's generator seeded with the run's seed, so that the numbers can be reproduced, and anyone with the code and the seed could regenerate the noise and take it out. There ε describes what the mechanism costs, for comparing arms. A model the suite saves (`models/E7_eps3.npz`) carries that ε in its metadata, but the ε assumes nobody knows the seed. Only a hospital node draws noise nobody can predict.
 - **One hospital's ε, one row.** Each hospital's ε is spent on its own patients. A patient treated at k hospitals has a row at each and can lose up to k·ε, and in E6's cohort a patient with k stays is protected only as k separate rows (section 3). Runs add up: the policy's `max_training_epsilon` limits one run at a time, and nothing keeps a total for training across runs, as `count_epsilon_budget` does for counts ([docs/18](18-policy-and-query.md)).
 - **The bound is the accountant's.** ε is what the RDP accountant computes for Poisson sampling at rate q, the steps counted and one row per patient. It holds if the code does what the accountant assumes; whether a node adds the noise it claims is what the white-box audit tests from outside (section 7).
+
+## 7. Audits: attacking our own training to test the privacy claims
+
+**What it does.** It attacks HarmoniFL's own training, on synthetic data, to test whether the protections of sections 5 and 6 work in the code and not only on paper. There are four audits in `audit/`. Two are one-run audits (Steinke, Nasr and Jagielski 2023): they hide canaries, made-up records or gradients, put a random half of them into the training, train once, and then guess which ones were in; the number of right guesses gives a lower bound on ε that holds with 95% confidence. The input-canary audit (`harmonifl.audit.onerun.run`) puts 250 made-up patients among the largest hospital's training patients and scores them on its final model; the white-box audit (`harmonifl.audit.onerun.run_white_box`) puts 5,000 canaries into the gradients of a hospital node's DP-SGD. LiRA (`harmonifl.audit.lira.run`, Carlini et al. 2022) is a membership-inference attack: it trains several models on random halves of the patients and measures how well a model's confidence on a patient tells whether that model trained on them. The gradient-inversion probe (`harmonifl.audit.inversion.probe`) rebuilds a patient's features from a gradient, an update or a regional sum and measures how close the result comes to a real patient. `harmonifl suite` runs three of them through `harmonifl.experiments.run_audits` and writes each result to `results.md` and the ledger; the white-box audit isn't in the suite yet ([docs/09](09-privacy.md#audits-audit)).
+
+**Why.** Section 6's ε comes from an accountant and holds only if the code does what the accountant assumes: it clips at C, adds noise of σ·C, samples at rate q and counts every step. A mistake in any of these still trains a model that looks fine (with a quarter of the noise, a better one), so checks of accuracy don't see it. An audit looks from the attacker's side: if the right guesses prove a larger ε than the one claimed, the code is broken, whatever the accountant says. Each one-run audit also runs with the noise off, as a test of the auditor itself: there it must find a large ε, or it couldn't catch anything. LiRA measures what an attacker with the released model learns, without DP and at ε = 3. The inversion probe shows why nobody may see one patient's gradient or one hospital's update in the clear, the reason for sections 5 and 6.
+
+**Read these**, in this order:
+
+1. `harmonifl.audit.onerun.p_value` and `harmonifl.audit.onerun.eps_lower_bound`: the statistics. If the training is ε-DP, the number of right guesses is no more likely to be large than a binomial count with success probability e^ε/(1 + e^ε), which is 0.731 at ε = 1; `p_value` adds the term for δ > 0 (the paper's Corollary 5.4), and `eps_lower_bound` searches for the largest ε under which so many right guesses would have a probability of at most 5%.
+2. `harmonifl.audit.onerun.make_canaries` and `harmonifl.audit.onerun.run`: 250 canaries with ±1 in every feature (about a patient's scale after normalisation), all labelled death, half of them added at random to the largest hospital's training patients (`harmonifl.fl.Node.add_canaries`). The hospital trains its own model (`mode="local"`), the model's logit scores every canary, and the 50 highest are guessed in, the 50 lowest out.
+3. `harmonifl.audit.onerun.GradientCanaries` and `harmonifl.audit.onerun.run_white_box`: each canary gets an input column of its own, which every patient has at 0, so no patient's gradient reaches its weight. At every step a canary in the run joins with the accountant's rate q and adds C to its weight's gradient, divided by the expected batch as the clipped sum and the noise are; `harmonifl.fl.local_train` attaches this as a step hook, after the node's own noise. A canary's score is how far its weight moved over the whole training, and the 250 highest and 250 lowest are guessed. The training is a node's: batches from `harmonifl.dp.OSPoissonLoader`, noise from `harmonifl.dp.OSNoiseDPOptimizer` (section 6).
+4. `harmonifl.audit.lira.run`: n models (8 in the suite), each trained with the whole federated pipeline on a random half of every hospital's training patients. Each model in turn is the target, and the others are its shadows. For every patient, Gaussians are fitted to its confidence on the shadows that trained on it and on those that didn't, and the target's confidence is scored by the ratio of the two likelihoods. `harmonifl.audit.lira.tpr_at_fpr` reads off the share of members found at a small share of false positives.
+5. `harmonifl.audit.inversion.reconstruct` and `harmonifl.audit.inversion.probe`: for a first layer with a bias, one patient's gradient for the weights is its gradient for the bias times its features, so dividing the one by the other gives the features back. `probe` does that to (A) one patient's gradient, (B) one hospital's update, (C) a regional sum and (D) one patient's gradient after clipping and noise of σ = 1, and reports the cosine similarity of each result to the best-matching patient.
+6. `harmonifl.experiments.run_audits`: what the suite runs. The input-canary audit with the noise off (its `auditor_has_power` says whether the bound is above 0.5) and at ε = 1; the probe on the first region after 5 rounds of training; LiRA on that region, without DP and at ε = 3. Each result becomes an `audit` entry in the ledger (section 8).
+
+The tests are in `tests/test_privacy.py`: `test_one_run_bound_and_no_noise_power`, `test_one_run_bound_holds_for_approximate_dp`, `test_white_box_audit_catches_a_node_with_a_quarter_of_its_noise` and `test_single_gradient_is_invertible_but_dp_gradient_is_not`. No test runs LiRA or `run_audits`; `harmonifl demo` and `harmonifl suite` do. No test checks what the white-box audit misses. The example below runs LiRA once and shows one thing the white-box audit misses, and `test_study_guide_examples_print_what_it_shows` runs it.
+
+**A tiny example.** Section 4's six hospitals. First what the bound can prove with each audit's number of guesses; then both one-run audits of the largest hospital, h004, the white-box one also on three nodes that cheat; then gradient inversion, by hand and with the suite's probe; and last LiRA without DP:
+
+```python
+import tempfile
+from dataclasses import replace
+from unittest import mock
+
+import duckdb
+import numpy as np
+
+from harmonifl import cohort, dp, experiments, fl, synth
+from harmonifl.audit import inversion, lira, onerun
+from harmonifl.network import build_network
+from harmonifl.vocab import Vocabulary
+
+work = tempfile.TemporaryDirectory()  # the hospitals' databases, removed at the end
+tables = synth.generate(synth.SynthConfig(seed=1, regions={"Midwest": 3, "West": 3}, n_unknown_region=0,
+                                          stays_per_hospital=(150, 250)))  # section 4's six hospitals
+infos = build_network(tables, work.name, fhir_regions=())
+frames = {}
+for i in infos:
+    con = duckdb.connect(i.db_path, read_only=True)
+    frames[i.hospital_id] = cohort.build(con, Vocabulary())
+    con.close()
+
+
+def fresh(hospitals=infos):  # new nodes for every audit, as experiments.run_audits makes them
+    return [fl.Node(i, frames[i.hospital_id]) for i in hospitals]
+
+
+# The bound: what so many right guesses prove at 95% confidence, with each one-run audit's canaries and guesses
+for guesses, canaries in ((100, 250), (500, 5000)):
+    right = [guesses * k // 10 for k in (5, 6, 7, 8, 9, 10)]
+    need = next(k for k in range(guesses + 1) if onerun.eps_lower_bound(k, guesses, canaries, 1e-5) > 1)
+    print(f"{guesses} guesses, right:" + "".join(f"{k:>6}" for k in right) + f"   to prove eps > 1: {need} right")
+    print(f"{'eps at least:':20}" + "".join(f"{onerun.eps_lower_bound(k, guesses, canaries, 1e-5):>6.2f}"
+                                            for k in right))
+
+# The input-canary audit as the suite runs it: the largest hospital's own model, noise off and at eps = 1
+audit = fl.FLConfig(mode="local", model="mlp", rounds=60, lr=1.0, select_best=False)
+for name, d in (("noise off", dp.DPConfig(noise_multiplier=0.0)), ("eps = 1", dp.DPConfig(1.0))):
+    r = onerun.run(fresh(), replace(audit, dp=d))
+    print(f"input canaries, {name}: {r['target_node']}, {r['correct']} of {r['guesses']} right, eps >= "
+          f"{r['eps_lower_bound']}, claimed {r['claimed_epsilon']:.3f}, violation {r['violation']}")
+
+# The white-box audit of a node's DP-SGD. A seeded stream stands in for the operating system, so the output repeats
+honest_noise, honest_clip = dp.os_gaussian, dp.OSNoiseDPOptimizer.clip_and_accumulate
+
+
+def unclipped(opt):  # a node that doesn't clip its patients' gradients, yet adds the noise for C = 1
+    opt.max_grad_norm = float("inf")
+    honest_clip(opt)
+    opt.max_grad_norm = 1.0
+
+
+for name, d, noise, clip in (
+        ("noise off", dp.DPConfig(noise_multiplier=0.0), honest_noise, honest_clip),
+        ("eps = 1", dp.DPConfig(1.0), honest_noise, honest_clip),
+        ("eps = 1, a quarter of the noise", dp.DPConfig(1.0), lambda s, x: honest_noise(s / 4, x), honest_clip),
+        ("eps = 1, half the noise", dp.DPConfig(1.0), lambda s, x: honest_noise(s / 2, x), honest_clip),
+        ("eps = 1, patients not clipped", dp.DPConfig(1.0), honest_noise, unclipped)):
+    stream = np.random.default_rng(0)  # the same draws in every case
+    with mock.patch("secrets.token_bytes", lambda k: stream.bytes(k)), mock.patch.object(dp, "os_gaussian", noise), \
+            mock.patch.object(dp.OSNoiseDPOptimizer, "clip_and_accumulate", clip):
+        r = onerun.run_white_box(fresh(), fl.FLConfig(mode="local", rounds=60, select_best=False, dp=d))
+    print(f"white box, {name:31} {r['correct']} of {r['guesses']} right, eps >= {r['eps_lower_bound']:.3f},"
+          f" violation {r['violation']}")
+
+# Gradient inversion: one patient's gradient by hand, then the suite's probe on the first region, the Midwest
+region = fresh(infos[:3])
+cfg = replace(experiments.BASE, rounds=5, secagg="regional")  # as run_audits
+res = fl.run(region, cfg)
+x, y = region[0].X["train"][0].numpy().astype(float), region[0].y["train"][0]
+p = 1 / (1 + np.exp(-(x @ res.weights[:-1] + res.weights[-1])))  # the model's risk for h001's first patient
+g = (p - y) * np.append(x, 1.0)  # that patient's gradient of its log-loss: (p - y) times its features and a 1
+print("one patient's gradient gives back its 74 features:", np.allclose(inversion.reconstruct(g, "logreg", 74), x))
+probe = inversion.probe(region, cfg, region, res.weights)
+for key, what in (("A_single_patient_gradient", "one patient's gradient          against that patient"),
+                  ("B_one_hospital_update", "h001's update                   against h001's 82 patients"),
+                  ("C_regional_secagg_sum", "the region's secure sum         against the region's 264"),
+                  ("D_single_patient_gradient_with_dp", "one patient's gradient with DP  against that patient"),
+                  ("baseline_random_direction_vs_hospital", "a random direction              against h001's 82")):
+    print(f"  {what:58}{probe[key]:6.3f}")
+rng = np.random.default_rng(0)
+X_one, X_region = region[0].X["train"].numpy(), np.concatenate([n.X["train"].numpy() for n in region])
+mean = [np.mean([inversion._best_cosine(rng.normal(size=74), X) for _ in range(100)]) for X in (X_one, X_region)]
+print(f"  100 random directions, mean: against h001's 82 {mean[0]:.3f}, against the region's 264 {mean[1]:.3f}")
+
+# LiRA without DP, as the suite runs it on the first region: 8 models, each the target once
+r = lira.run(fresh(infos[:3]), replace(experiments.BASE, model="mlp", rounds=10, local_epochs=3, lr=0.5,
+                                       secagg="regional"), n_models=8)
+print(f"LiRA, no DP: {r['n_scores']} scores, AUC {r['auc']:.3f}, members found at 1% false positives "
+      f"{r['tpr_at_1%_fpr']:.2%}, at 0.1% {r['tpr_at_0.1%_fpr']:.2%}")
+work.cleanup()
+```
+
+Output:
+
+```text
+100 guesses, right:    50    60    70    80    90   100   to prove eps > 1: 81 right
+eps at least:         0.00  0.05  0.47  0.96  1.63  3.49
+500 guesses, right:   250   300   350   400   450   500   to prove eps > 1: 383 right
+eps at least:         0.00  0.25  0.68  1.20  1.94  4.98
+input canaries, noise off: h004, 89 of 100 right, eps >= 1.546, claimed inf, violation False
+input canaries, eps = 1: h004, 53 of 100 right, eps >= 0.0, claimed 0.992, violation False
+white box, noise off                       500 of 500 right, eps >= 4.978, violation False
+white box, eps = 1                         323 of 500 right, eps >= 0.442, violation False
+white box, eps = 1, a quarter of the noise 452 of 500 right, eps >= 1.982, violation True
+white box, eps = 1, half the noise         379 of 500 right, eps >= 0.963, violation False
+white box, eps = 1, patients not clipped   323 of 500 right, eps >= 0.442, violation False
+one patient's gradient gives back its 74 features: True
+  one patient's gradient          against that patient       1.000
+  h001's update                   against h001's 82 patients 0.666
+  the region's secure sum         against the region's 264   0.772
+  one patient's gradient with DP  against that patient       0.158
+  a random direction              against h001's 82          0.359
+  100 random directions, mean: against h001's 82 0.264, against the region's 264 0.301
+LiRA, no DP: 2082 scores, AUC 0.534, members found at 1% false positives 0.84%, at 0.1% 0.37%
+```
+
+What it shows:
+
+- The bound depends only on the counts. With the input-canary audit's 100 guesses, all 100 right prove ε ≥ 3.49 and no more, and proving more than ε = 1 takes 81 right; an ε = 1 mechanism may get up to 73.1% of its guesses right on average. So this audit can only catch training that leaks far beyond its claim. The white-box audit's 500 guesses prove up to 4.98, and 383 right (77%) prove more than ε = 1.
+- The input-canary audit, as the suite runs it, gets 89 of 100 right with the noise off: ε ≥ 1.546, above the 0.5 that `run_audits` asks of an auditor with power. At ε = 1 it gets 53 of 100, about what guessing at random gives, and proves nothing (ε ≥ 0). That is no violation, and also no evidence that ε = 1 holds.
+- The white-box audit gets all 500 right with the noise off (ε ≥ 4.978). With honest noise for ε = 1 it gets 323, ε ≥ 0.442, below the claim. A node that adds a quarter of the noise its accountant assumes is caught (452 right, ε ≥ 1.982); one that adds half isn't (379 right, ε ≥ 0.963), which matches docs/09's finding that half the noise is caught only 5 to 12% of the time. Every case draws the same random numbers, so only the noise's size differs between them.
+- A node that doesn't clip its patients' gradients at all, while adding the noise for C = 1, gets exactly the honest node's result: 323 right, ε ≥ 0.442. No patient's gradient reaches the canaries' weights, so the audit sees the noise and its own canaries and never how the patients were clipped. Yet before training every one of h004's 176 gradients is longer than C (section 6), so without clipping a patient can move a step several times further than the noise is calibrated for, and the claimed ε is false.
+- One patient's gradient gives back all 74 of its features exactly: `reconstruct` divides the weights' gradient by the bias's. The probe's (A) shows the same, 1.000. After clipping and noise of σ = 1, (D) is 0.158, far from 1: the result no longer looks like the patient.
+- The update and the sum are harder to read. h001's update scores 0.666 against its 82 patients and the region's secure sum 0.772 against the region's 264, so on these six hospitals the sum comes closer to a real patient than one hospital's update does, the reverse of the demo network (0.504 and 0.719, [docs/09](09-privacy.md#audits-audit)). The score is the best of many cosines, so it grows with the number of patients compared: 100 random directions average 0.264 against h001's 82 and 0.301 against the region's 264, and the probe's one random baseline (0.359) is against h001's patients only. A high score says that the reconstruction points the way some patient's features do, not that it is that patient's record; only (A) rebuilds one patient.
+- LiRA on the Midwest region without DP: 8 models, each the target once, give 2,082 scores (a patient is scored only when at least one shadow trained on it and at least one didn't). AUC 0.534: barely better than chance on three small hospitals. At 1% false positives it finds 0.84% of the members and at 0.1% it finds 0.37%, both near the rate itself, which is what guessing at random gives; and 1,013 of the scores are non-members', so the 0.1% threshold lets through at most one of them. On the demo network docs/09 reports AUC 0.577 without DP and 0.492 at ε = 3. The ε = 3 run is left out here to keep the example quick.
+
+**What it does not protect.**
+
+- **An audit can only accuse.** Its bound is a lower bound: above the claimed ε, the code is broken; below it, this audit found nothing, which is not evidence that the claim holds. The input-canary audit proves nothing at ε = 1, here or on the demo network, and with 100 guesses it can never prove more than ε ≥ 3.49, so it catches training that leaks far beyond its claim, such as noise switched off, and nothing subtler. The white-box audit catches a quarter of the noise, and half only now and then ([docs/09](09-privacy.md#audits-audit)).
+- **What the white-box audit doesn't see.** It tests the noise a node adds, its scaling and the number of steps against the accountant's ε. It doesn't test the sampler, since the auditor draws its own canaries' joins at the rate the accountant assumes, or the clipping, since no patient's gradient reaches the canaries' weights: a node that doesn't clip passes unchanged (the example). Each of those has only its own tests (`test_os_poisson_loader_keeps_opacus_batches_and_never_exceeds_its_rate`, `test_dp_sgd_clips_each_patient_at_the_arms_clip_norm`), which check the code, not a running node ([docs/13](13-known-gaps.md#privacy-doc)).
+- **They audit the simulator, not a running node.** Every audit trains in process, on synthetic data, with a config the auditor chooses, and the one-run audits look only at the largest hospital's own model. Nothing audits a node over HTTP or the config a coordinator sends it, so section 6's coordinator that switches the noise off while claiming ε = 1 goes unseen. And the white-box audit isn't in `harmonifl suite` yet.
+- **Nothing acts on a result.** `run_audits` writes each result to `results.md` and the ledger, but a violation stops no release. And the privacy statement generated from the ledger lists an audit only under a model release with the same artifact id, which none of the suite's audits has (`local-dp-sgd-mechanism`, `aggregation-views` and the region's `-mlp`), so the statement shows no audit at all ([example](results/demo_privacy_statement.md), section 8, [docs/13](13-known-gaps.md#privacy-doc)).
+- **LiRA and the probe measure; they don't bound.** LiRA's AUC is an average over patients: near 0.5 it says that this attack does little against most patients, not that it does nothing against every one. With 8 models each target has 7 shadows, so each patient's two Gaussians rest on about 3 or 4 models each, which is why the code fits one spread to all patients' in-scores and one to their out-scores, not one per patient. The probe uses one analytic attack on the first layer, exact for one patient and crude for sums, and its score depends on how many patients it is compared with (the example). Optimisation-based attacks, such as Zhu et al.'s (2019), which the probe's docstring cites, aren't run.
