@@ -19,7 +19,7 @@ harmonifl --help
 ## 2. Run the tests
 
 ```bash
-pytest -q                               # 117 tests, about 3 minutes
+pytest -q                               # 124 tests, about 3 minutes
 pytest -q tests/test_policy_query.py    # one file
 ```
 

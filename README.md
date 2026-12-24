@@ -57,7 +57,7 @@ Federated training matches pooling; secure aggregation costs nothing in accuracy
 uv venv .venv --python 3.12 && source .venv/bin/activate   # or: python3 -m venv .venv
 uv pip install -e ".[dev]"     # macOS: PyPI torch is the CPU/MPS build
 # Linux without GPU: uv pip install torch --index-url https://download.pytorch.org/whl/cpu first
-pytest -q                                   # 117 tests, ~3 min on a laptop
+pytest -q                                   # 124 tests, ~3 min on a laptop
 harmonifl demo --out runs/demo              # ~5 min on 2 CPU cores, 1 seed
 cat runs/demo/results.md runs/demo/privacy_statement.md   # figures: runs/demo/figures/*.svg
 bash scripts/network_demo.sh                # 6 hospital processes + coordinator over mutual TLS, ~1 min
@@ -139,6 +139,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 | 19 | [Synthetic vs federated vs central](docs/19-synthetic-vs-federated.md) | E12: DP synthetic data compared with federated learning at equal ε |
 | 20 | [Tutorial](docs/20-tutorial.md) | A new teammate's first hour: install, tests, both demos, policies, a query, the ledger |
 | 21 | [Core study: the per-hospital cost of privacy](docs/21-calibration-study.md) | E13: what DP costs in calibration and ranking, and what a hospital can repair on site |
+| 22 | [How it works](docs/22-how-it-works.md) | A study guide to the code in pipeline order: what each part does, why, what to read, a tiny example, what it doesn't protect (harmonisation so far) |
 | — | [Course documents](docs/course/) | Proposal draft and term kit |
 | — | [Demo results](docs/results/) | Full results and generated privacy statement |
 
@@ -146,7 +147,7 @@ No GPU or cluster is needed. New to the project? [docs/20](docs/20-tutorial.md) 
 
 ```
 harmonifl/            the package (adapters/, audit/, mappings/, and one module per layer)
-tests/                117 tests (pytest)
+tests/                124 tests (pytest)
 scripts/              real-eICU runbook, networked demo, CDS demo client, data guard
 docs/                 documentation, figures, course documents, demo results
 Dockerfile, docker-compose.yml   node/coordinator containers (written, not yet built)

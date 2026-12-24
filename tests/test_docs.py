@@ -1,7 +1,8 @@
-"""The tutorial's commands must stay valid as the command line changes, and the runbook must give the
-preflight's real defaults."""
+"""The tutorial's commands must stay valid as the command line changes, the runbook must give the
+preflight's real defaults, and the study guide's examples must print what it shows."""
 import argparse
 import pathlib
+import pkgutil
 import re
 import shlex
 
@@ -11,6 +12,7 @@ from harmonifl import cli
 
 TUTORIAL = pathlib.Path(__file__).parents[1] / "docs/20-tutorial.md"
 RUNBOOK = pathlib.Path(__file__).parents[1] / "docs/12-real-eicu-runbook.md"
+GUIDE = pathlib.Path(__file__).parents[1] / "docs/22-how-it-works.md"
 
 
 class Parsed(Exception):
@@ -55,3 +57,25 @@ def test_runbook_gives_the_preflights_measured_defaults(monkeypatch):
     assert "placeholder" not in step0 and "#what-the-preflight-asks-for" in step0
     asks = text.split("### What the preflight asks for", 1)[1].split("\n## ", 1)[0]
     assert f"{a.min_free_gib:g} GiB of free disk and {a.min_memory_gib:g} GiB of memory" in asks
+
+
+def test_study_guide_examples_print_what_it_shows(capsys):
+    text = GUIDE.read_text()
+    examples = re.findall(r"```python\n(.*?)```\n\nOutput:\n\n```text\n(.*?)```", text, re.S)
+    assert examples and len(examples) == text.count("```python")
+    for code, shown in examples:
+        exec(compile(code, str(GUIDE), "exec"), {})
+        assert capsys.readouterr().out == shown
+
+
+def test_study_guide_names_only_code_that_exists():
+    text = GUIDE.read_text()
+    names = set(re.findall(r"`(harmonifl(?:\.\w+)+)`", text))
+    assert len(names) >= 10
+    for name in names:
+        pkgutil.resolve_name(name)  # ImportError or AttributeError names a function that moved
+    for path in re.findall(r"`((?:harmonifl|tests|scripts)/[\w/.-]+)`", text):
+        assert (GUIDE.parents[1] / path).exists(), path
+    tests = "".join(p.read_text() for p in (GUIDE.parents[1] / "tests").glob("test_*.py"))
+    for test in re.findall(r"`(test_\w+)`", text):
+        assert f"def {test}(" in tests, test
