@@ -13,7 +13,7 @@ Calibration and ranking are separated on purpose. Rescaling a hospital's risks k
 | [Zhang et al. 2022](https://arxiv.org/abs/2210.08248) | DP-SGD miscalibrates models, even logistic regression; per-example clipping is a major cause; recalibration helps | Not federated, not clinical |
 | [Private federated post-hoc calibration, 2025](https://arxiv.org/abs/2510.01987) | Federated calibrators with and without user-level DP | Image and text benchmarks; one global calibrator; nothing per client |
 | [Protocol choices, 2026](https://arxiv.org/abs/2610.17265) | 49 eICU hospitals, calibration before and after recalibration | No DP |
-| [Pfohl et al. 2019](https://arxiv.org/abs/1911.05861) | 31 eICU hospitals with DP | Record-level DP; no calibration ([2610.17265](https://arxiv.org/abs/2610.17265) says so) |
+| [Pfohl et al. 2019](https://arxiv.org/abs/1911.05861) | 31 eICU hospitals with DP | Record-level DP; AUROC only, no calibration |
 
 So "DP hurts calibration" and "clipping is a cause" are **known**. What we add is the per-hospital clinical version: who pays, what is repairable without releasing anything more, and whether joining still beats going alone. We found no paper that does this on eICU; the search was not exhaustive.
 
