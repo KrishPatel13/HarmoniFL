@@ -12,7 +12,7 @@ This guide explains the code. It does not give answers for the individual assess
 | 2 | Quality gate | `dq.py` | [below](#2-quality-gate-each-hospital-checks-its-own-data-before-it-may-join) |
 | 3 | Cohort and features | `cohort.py` | [below](#3-cohort-and-features-the-same-query-at-every-hospital-one-row-per-patient) |
 | 4 | Federated learning | `fl.py` | [below](#4-federated-learning-one-model-trained-where-the-rows-are) |
-| 5 | Secure aggregation | `secagg.py` | not written yet |
+| 5 | Secure aggregation | `secagg.py` | [below](#5-secure-aggregation-the-sum-without-any-one-hospitals-vector) |
 | 6 | Differential privacy | `dp.py` | not written yet |
 | 7 | Audits | `audit/` | not written yet |
 | 8 | Ledger | `ledger.py` | not written yet |
@@ -498,3 +498,123 @@ What it shows:
 - **One model for the network, weighted by patients.** Every average counts a hospital by its patients, so the model fits the network's patients as a whole, which the largest hospitals dominate. A hospital whose patients differ gets a model calibrated for the network, not for itself. E10 and E11 let each hospital shift the intercept to its own baseline, on site (`local_intercepts`), and E13 measures what DP costs each hospital ([docs/21](21-calibration-study.md)).
 - **Every hospital is trusted to train as agreed.** Nothing checks that an update came from the hospital's own patients or from the agreed training. A hospital can send any 76 numbers and move the shared model, and under secure aggregation nobody can tell which hospital did. There is no robust aggregation; malicious or poisoning hospitals are outside the threat model ([docs/03](03-design-rationale.md#threat-model)).
 - **In the simulator, "sends" is a function call.** One program holds every hospital's rows, so the walls between hospitals, regions and the nation are only in the code's structure. Over the network each hospital is its own process behind its own API ([docs/17](17-networked-federation.md)), so far on one machine and on synthetic data ([docs/13](13-known-gaps.md#system-and-deployment)).
+
+## 5. Secure aggregation: the sum, without any one hospital's vector
+
+**What it does.** It lets an aggregator add up a group of hospitals' vectors without seeing any one of them. For each sum, every hospital in the group makes fresh key pairs. Each pair of hospitals turns its keys into one shared stream of random numbers, the mask: the hospital with the lower id adds it to its vector and the other subtracts it. The vectors the aggregator receives look like random numbers, but when it adds them up the masks cancel and the exact sum is left. Values travel as fixed-point whole numbers modulo 2^64, so the masks cancel exactly. On top of that, each hospital adds a mask of its own from a random seed and gives every other member a Shamir share of its mask key and of its seed, so that if some hospitals vanish partway through, the rest can still finish the sum: double masking, after Bonawitz et al. (CCS 2017), simplified ([docs/09](09-privacy.md#secure-aggregation-secaggpy)). One sum covers one group: a region of the hierarchy (section 4), or regions merged until each has at least `min_k` hospitals (3). The quality gate's two network totals always go through it (section 2). In training, E5 and the later arms that train together (E6 to E11) use it for each round's updates and for the normalisation and recalibration sums, while E3 and E4 add in plain view, so E5 against E4 shows what it costs. Over HTTP the coordinator uses it for every sum, the validation loss included.
+
+**Why.** In E3 and E4 the aggregator sees every hospital's 76 numbers, and one hospital's update says a lot about its patients: the gradient-inversion probe gets 0.719 cosine similarity to a real patient from one hospital's update, against 0.504 from a regional secure sum and 0.234 for a random guess ([docs/09](09-privacy.md#audits-audit)). FedAvg needs only the sum of the updates, so nobody needs to see one. Masks that cancel give the aggregator that sum with no trusted party and no key that opens any one hospital's vector, at the cost of a key agreement and a stream of random numbers per pair of hospitals. The arithmetic is modulo 2^64 because a mask drawn uniformly from all 2^64 values makes the masked value uniform too, whatever the input, as with a one-time pad; floating-point numbers can't wrap round like that, and their rounding would leave the masks not quite cancelled. The rest of the machinery is for hospitals that drop out partway through. With pairwise masks alone, a hospital that vanished after the key round would leave its masks in everyone else's vectors, and the sum could never be finished; its Shamir shares let the others rebuild its key and remove those masks. Once the aggregator holds a hospital's key, though, it could also strip that hospital's own vector if it turned up late, which is why each hospital adds a self-mask and why no member ever reveals shares of both a hospital's key and its seed. The threshold t is a majority of the group, so at most n − t may drop, and no two separate sets of t members exist: an aggregator that told some members a hospital had dropped and others that it hadn't still couldn't collect t shares of both its secrets (that takes 2t > n members). Each sum covers one region because the hierarchy groups hospitals by region: the regional aggregator handles only masked vectors and hands on only the region's sum. A group needs at least 3 hospitals because a sum over one hospital is that hospital's vector, and over two, either hospital together with the aggregator has the other's. The synthetic networks copy eICU's region proportions, where the Northeast is thin (`harmonifl.synth.EICU_REGION_COUNTS`: 15 hospitals against the Midwest's 70), so thin regions are merged.
+
+**Read these**, in this order:
+
+1. `harmonifl.secagg.encode` and `harmonifl.secagg.decode`: each value times 2^24, rounded to a whole number and kept modulo 2^64, and back. A value of 2^30 or more is refused (`MAX_ABS`), so a sum of up to 256 hospitals still fits.
+2. `harmonifl.secagg.pairwise_masks`: for each other member, an X25519 key agreement, HKDF with the sum's context and the pair's ids, and `harmonifl.secagg.prg`, which stretches the result into a ChaCha20 stream of 64-bit numbers; added when the hospital's id is the lower of the pair, subtracted otherwise. `harmonifl.secagg.self_mask` is the same kind of stream from the hospital's own seed.
+3. `harmonifl.secagg.Client`: one hospital's side of one sum: a mask key pair, a seed and a second key pair for sealing shares. `shares` splits the mask key and the seed into t-of-n shares with `harmonifl.secagg.shamir_split` (over the prime 2^521 − 1); `masked_input` adds the pairwise masks and `double_masked_input` the self-mask too; `reveal` gives the hospital's share of every survivor's seed and of every dropped member's key, and refuses fewer than t survivors, or the other kind of share for a member it has already answered for. `sealed_shares` and `receive` encrypt each share to the member that will hold it (ChaCha20-Poly1305), for HTTP, where shares travel through the coordinator.
+4. `harmonifl.secagg.secure_sum`: a whole round in process, as the simulator runs it. The threshold t is a majority of the group and never below `min_k`; a group smaller than `min_k`, or fewer than t survivors, raises `harmonifl.secagg.ThinGroupError`. The aggregator's part is `harmonifl.secagg.unmask`: it rebuilds seeds and keys with `harmonifl.secagg.shamir_combine`, subtracts the survivors' self-masks and adds the masks the dropped hospitals would have added, which cancels the ones the survivors added for them.
+5. `harmonifl.secagg.merge_thin_groups`: merges the thinnest group into the smallest other until each has at least `min_k` hospitals. `harmonifl.fl.make_groups` calls it, unless `thin_policy` is `keep` (E9).
+6. The callers: `harmonifl.fl.run`, through `_aggregate`, for every regional round when `secagg` is `regional`; `harmonifl.fl.federated_normalization` and `harmonifl.fl.federated_recalibrate` for their sums, with `min_k=1`; and `harmonifl.dq.network_reference` for the gate's totals. The national tier adds the regions' sums in plain view. `FLConfig`'s comment also lists `secagg="all"`, which `fl.run` treats exactly as `regional`; no arm uses it.
+7. Over HTTP, `harmonifl.coordinator.secure_sum` runs the same round as four calls per node (key, shares, contribute, reveal), answered by `harmonifl.node_service.HospitalNode.secagg_key`, `secagg_shares`, `secagg_contribute` and `secagg_reveal`. A node makes fresh keys for every context and refuses a context it has used, a threshold that isn't a majority, and a group or a set of survivors smaller than its policy's `min_secagg_k` ([docs/17](17-networked-federation.md#secure-aggregation-over-http)).
+
+The tests are in `tests/test_privacy.py`: `test_secagg_sum_is_exact_and_masks_hide_inputs`, `test_secagg_recovers_exact_sum_after_dropouts`, `test_secagg_refuses_when_fewer_than_threshold_survive`, `test_secagg_late_vector_of_dropped_hospital_stays_hidden` and `test_sealed_shares_open_only_for_their_holder`, plus two randomised ones over every group size from 1 to 24 (`test_secagg_random_rounds_equal_the_plain_sum`, `test_secagg_random_masked_vectors_hide_their_inputs`). Over HTTP, in `tests/test_network.py`: `test_secure_sum_over_http_survives_a_node_killed_mid_round` and `test_nodes_refuse_reused_contexts_small_groups_and_bad_tokens`. No test checks `merge_thin_groups` on its own; the example below runs it on the demo network's regions, and `test_study_guide_examples_print_what_it_shows` runs the example.
+
+**A tiny example.** Made-up vectors in the shape of a training round's (section 4), cut to two weights: each weight's change times the hospital's training patients, then that number of patients. First the fixed point and the pairwise masks by hand; then whole rounds with `secure_sum`, with hospitals dropping out; then the groups the demo network's regions make; and last, three things the sum doesn't hide:
+
+```python
+import numpy as np
+from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
+
+from harmonifl import secagg
+
+# What three hospitals of one region send in a training round (section 4), cut to two weights:
+# each weight's change times the hospital's training patients, then that number of patients
+x = {"h001": np.array([1.5, -2.0, 82.0]), "h002": np.array([0.25, 3.0, 113.0]),
+     "h003": np.array([-0.75, 0.5, 69.0])}
+print("plain sum:", sum(x.values()).tolist())
+
+# Fixed point: each value times 2**24, rounded to a whole number, modulo 2**64
+print("h001 encoded:", secagg.encode(x["h001"]).tolist())
+tenth = secagg.encode(np.array([0.1]))
+print("0.1 encoded:", tenth.tolist(), "decoded:", secagg.decode(tenth).tolist())
+
+# Pairwise masks: each pair of hospitals derives one mask; the lower id adds it, the higher id subtracts it
+ctx = b"r0|t0|West"  # every sum gets its own context and fresh keys
+clients = {h: secagg.Client(h) for h in x}
+public = {h: c.public_key for h, c in clients.items()}  # the key round: every member gets every public key
+masked = {h: clients[h].masked_input(x[h], public, ctx) for h in x}  # what each hospital sends
+total = np.sum(list(masked.values()), axis=0, dtype=np.uint64)  # what the aggregator adds, modulo 2**64
+print("sum of the masked vectors, decoded:", secagg.decode(total).tolist())
+print("any masked value equal to its input:", any((masked[h] == secagg.encode(x[h])).any() for h in x))
+
+# The whole round with double masking, as fl.run and dq.network_reference call it
+print("secure_sum:", secagg.secure_sum(x, ctx, min_k=3).tolist())
+x5 = x | {"h004": np.array([2.0, 0.0, 176.0]), "h005": np.array([-1.0, 1.0, 74.0])}
+for group, gone in ((x5, ["h004"]), (x5, ["h004", "h005"]), (x5, ["h003", "h004", "h005"]), (x, ["h003"])):
+    try:
+        result = secagg.secure_sum(group, ctx, min_k=3, dropouts=gone).tolist()
+    except secagg.ThinGroupError as refused:
+        result = f"refused ({refused})"
+    print(f"{len(group)} hospitals, {', '.join(gone)} gone after the key round: {result}")
+
+# Groups: the demo network's regions, the thinnest merged into the smallest other until each has min_k = 3
+demo = {"Midwest": 5, "South": 4, "West": 3, "Northeast": 2, "Unassigned": 1}
+for g, members in secagg.merge_thin_groups({r: [r] * n for r, n in demo.items()}, 3).items():
+    t = max(len(members) // 2 + 1, 3)
+    print(f"{g:21}{len(members)} hospitals, t = {t}: up to {len(members) - t} may drop")
+
+# What the sum doesn't hide
+total = secagg.secure_sum(x, ctx, min_k=3)
+print("the sum minus h002's and h003's own vectors:", (total - x["h002"] - x["h003"]).tolist())
+print("a 'sum' over one hospital:", secagg.secure_sum({"h001": x["h001"]}, ctx, min_k=1).tolist())
+
+# A coordinator that cheats: it gives h001 encryption keys of its own in place of h002's and h003's
+victim, peers = secagg.Client("h001"), {h: secagg.Client(h) for h in ("h002", "h003")}
+fakes = {h: secagg.Client(h) for h in peers}  # the coordinator's, under the peers' names
+sealed = victim.sealed_shares({"h001": victim.enc_key} | {h: f.enc_key for h, f in fakes.items()}, 2, ctx)
+for h, f in fakes.items():
+    f.receive("h001", victim.enc_key, sealed[h], ctx)  # opens the share h001 sealed for h
+held = [f.held["h001"] for f in fakes.values()]  # (x, share of the mask key, share of the seed)
+key = X25519PrivateKey.from_private_bytes(secagg.shamir_combine({i: k for i, k, _ in held}))
+seed = secagg.shamir_combine({i: s for i, _, s in held})
+keys = {"h001": victim.public_key} | {h: p.public_key for h, p in peers.items()}
+sent = victim.double_masked_input(x["h001"], keys, ctx)
+bare = sent - secagg.pairwise_masks(key, "h001", keys, ctx, 3) - secagg.self_mask(seed, ctx, 3)
+print("h001's vector, unmasked by a cheating coordinator:", secagg.decode(bare).tolist())
+```
+
+Output:
+
+```text
+plain sum: [1.0, 1.5, 264.0]
+h001 encoded: [25165824, 18446744073675997184, 1375731712]
+0.1 encoded: [1677722] decoded: [0.10000002384185791]
+sum of the masked vectors, decoded: [1.0, 1.5, 264.0]
+any masked value equal to its input: False
+secure_sum: [1.0, 1.5, 264.0]
+5 hospitals, h004 gone after the key round: [0.0, 2.5, 338.0]
+5 hospitals, h004, h005 gone after the key round: [1.0, 1.5, 264.0]
+5 hospitals, h003, h004, h005 gone after the key round: refused (2 survivors < threshold t=3)
+3 hospitals, h003 gone after the key round: refused (2 survivors < threshold t=3)
+Midwest              5 hospitals, t = 3: up to 2 may drop
+South                4 hospitals, t = 3: up to 1 may drop
+West                 3 hospitals, t = 3: up to 0 may drop
+Northeast+Unassigned 3 hospitals, t = 3: up to 0 may drop
+the sum minus h002's and h003's own vectors: [1.5, -2.0, 82.0]
+a 'sum' over one hospital: [1.5, -2.0, 82.0]
+h001's vector, unmasked by a cheating coordinator: [1.5, -2.0, 82.0]
+```
+
+What it shows:
+
+- The fixed point is each value times 2^24 (16,777,216) as a whole number: 1.5 becomes 25,165,824 and 82 becomes 1,375,731,712. A negative value wraps round: −2.0 is 2^64 − 33,554,432. 0.1 has no exact fixed-point form and comes back 2.4e-8 too large; no value moves by more than 2^-25 (3e-8), which is why E5 differs from E4 only by rounding ([docs/09](09-privacy.md#secure-aggregation-secaggpy)).
+- Each masked vector is the hospital's encoded values plus the masks it shares with the other two, so it reads as three random 64-bit numbers, none of them the hospital's own. Their sum is the plain sum, exactly: h001 added the mask it shares with h002 and h002 subtracted it, and so on for each pair. Every input here has an exact fixed-point form, so not even rounding is left.
+- `secure_sum` runs the whole round, self-masks and Shamir shares included, and gives the same sum. With five hospitals and `min_k` = 3, t is 3: after the key round one or two may vanish and the others' sum is still exact; with a third gone the round is refused. In a group of three, t is 3 and none may vanish. The context names the sum (`fl.run` uses the round, the regional round and the group). In process every call makes fresh keys anyway, and over HTTP a node refuses a context it has seen, so no mask is used twice.
+- On the 15-hospital demo network the hospital with no region (`Unassigned`) joins the Northeast's two, the thinnest group merged into the smallest other, so every group has at least 3. How many may drop depends on the group: two of the Midwest's five, none in a group of three. Over HTTP the threshold is a majority of the nodes that sent keys, and each node's `min_secagg_k` (3 by default) refuses to help unmask a smaller sum, which gives the same numbers.
+- The last three lines are what the sum doesn't hide (below).
+
+**What it does not protect.**
+
+- **The sum itself.** Secure aggregation hides who sent what, not the total. The aggregator gets each group's sum exactly: in a training round the region's weight changes and its number of training patients (264 in the example), in the normalisation sums exact counts of patients (section 4), in the gate's totals counts that the shared ratios give back (section 2). It adds no noise; under DP the only noise in the sum is what each hospital's DP-SGD put in its own update (section 6). And whoever knows all the inputs but one knows that one: the aggregator, with h002's and h003's vectors, has h001's. Hospitals working with the aggregator are outside the threat model ([docs/09](09-privacy.md#threat-model-and-limits)).
+- **The regions' sums are in plain view.** The national tier adds the regions' sums without masks, so the nation sees each region's model and its number of training patients. Over HTTP one coordinator runs every region's sums and the national step, so it holds every region's sum. While it follows the protocol, it holds no one hospital's vector unless a group has only that hospital (next item).
+- **Small groups.** It protects only as many hospitals as are in the sum, and a sum over one hospital is that hospital's vector, as the example shows. `min_k` keeps that out of training, but the normalisation and recalibration sums call `secure_sum` with `min_k=1`, and so does training under `thin_policy="keep"`. With the default merge every group has at least `min_k` hospitals unless the whole network has fewer, so this happens in E9's `keep` arm: on the demo network, with `min_k` = 4, the hospital with no region is a group of its own there, and its updates and its normalisation sums reach the aggregator exactly; the run lists it among its thin groups. If the hospitals have policy files (`harmonifl policy init`), each one's `min_secagg_k`, 3 by default, leaves it and the Northeast's two out of that arm instead ([docs/18](18-policy-and-query.md)), and over HTTP a node refuses such a group itself.
+- **A coordinator that cheats.** The threat model is an honest-but-curious aggregator: one that follows the protocol and only studies what it holds. Over HTTP every node's public keys reach the other nodes through the coordinator, and nodes never talk to each other, so a node can't tell its peers' keys from keys the coordinator made. It checks the threshold and the size of the group, not who the members are. A coordinator that gave one node encryption keys of its own in place of its peers' could open the shares the node sealed for them, rebuild its mask key and its seed, and remove every mask from its vector, as the example's last line does to h001. One that listed members of its own making would hold their shares the same way. Each member signing its keys for each sum with the key of its hospital certificate, checked by every other member, would stop both; it hasn't been done ([docs/13](13-known-gaps.md#privacy-doc), [docs/17](17-networked-federation.md#limits)). Mutual TLS doesn't help here: it protects what travels between a node and the coordinator from everyone but the coordinator.
+- **What a hospital puts in.** The aggregator can't look inside a masked vector, so it can't check one: a hospital can send any values below 2^30, and nobody can tell which hospital did (section 4). Malicious hospitals are outside the threat model ([docs/03](03-design-rationale.md#threat-model)).
