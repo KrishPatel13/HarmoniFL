@@ -33,7 +33,7 @@ A hospital that only records deaths in the ICU ("label drift") has almost no dea
 
 ## What leaves the hospital
 
-`dq.gate()` returns the overall pass/fail and, for each check, its name, category, value, threshold and result. So the **check values leave too**, not only pass/fail (e.g. "97% of codes mapped"). The two checks that are raw patient counts (`death_before_admission`, `label_leakage_deaths_in_window`) leave **only as pass/fail**: their value is released when it is 0 and withheld otherwise, so a small count never leaves. `gate(..., local=True)` is the hospital's own view with every value. No patient rows leave.
+`dq.gate()` returns the overall pass/fail and, for each check, its name, category, value, threshold and result. So the **check values leave too**, not only pass/fail (e.g. "97% of codes mapped"). The two checks that are raw patient counts (`death_before_admission`, `label_leakage_deaths_in_window`) leave **only as pass/fail**: their value is released when it is 0 and withheld otherwise, so a small count never leaves as a check value. The ward-death check's value can still give counts back ([known gap 5](#known-gaps)). `gate(..., local=True)` is the hospital's own view with every value. No patient rows leave.
 
 ## Evidence
 
@@ -73,3 +73,4 @@ E8 needs a network where at least 3 clean hospitals share a secure-aggregation g
 2. ~~Two check values were raw counts that could be under 11~~ Fixed in v0.6: pass/fail only unless 0 (#2).
 3. **Thresholds are DataQualityDashboard-style defaults**, not calibrated on real eICU (#25).
 4. ~~**E8 has 2 seeds in the demo**~~ Fixed: 5 seeds, and the suite runs it for every seed and reports calibration-in-the-large (#4).
+5. **The ward-death check's value gives back death counts.** With the network totals it computed, the coordinator can work out a hospital's in-hospital deaths and deaths after ICU discharge from `ward_death_share_vs_network` (all 6 hospitals on the `--small` network, [docs/13](13-known-gaps.md#data-quality-gate-doc)).

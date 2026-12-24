@@ -37,6 +37,7 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | ~~Raw counts under 11 could leave as check values~~ | Fixed in v0.6 (#2) |
 | ~~E8 has 2 seeds in the demo~~ | Fixed: 5 seeds; in every seed the faults shift calibration and the gate removes the shift, without improving ranking ([results](results/e8_e12_5_seeds.md), #4) |
 | Thresholds not calibrated on real eICU | Gate may exclude too many or too few real hospitals (#25) |
+| The ward-death check's value gives back a hospital's death counts | `ward_death_share_vs_network` leaves to four decimals, and the coordinator holds the network totals it is measured against, so it learns each hospital's share of deaths after ICU discharge. Together with the totals, the shares then fit only a few sets of counts: using the network totals alone, the coordinator gets the exact in-hospital deaths and deaths after ICU discharge, which the secure sum hid, of all 6 hospitals on the `--small` network and 5 of 15 on the demo network ([docs/22](22-how-it-works.md#2-quality-gate-each-hospital-checks-its-own-data-before-it-may-join)). Sending this check as pass/fail only, as the count checks are, would close it |
 
 ## Privacy ([doc](09-privacy.md))
 

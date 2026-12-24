@@ -9,7 +9,7 @@ This guide explains the code. It does not give answers for the individual assess
 | # | Part | Main code | Section |
 |---|---|---|---|
 | 1 | Harmonise | `adapters/`, `vocab.py`, `omop.py`, `network.py` | [below](#1-harmonise-every-hospital-onto-the-same-codes-and-units) |
-| 2 | Quality gate | `dq.py` | not written yet |
+| 2 | Quality gate | `dq.py` | [below](#2-quality-gate-each-hospital-checks-its-own-data-before-it-may-join) |
 | 3 | Cohort and features | `cohort.py` | not written yet |
 | 4 | Federated learning | `fl.py` | not written yet |
 | 5 | Secure aggregation | `secagg.py` | not written yet |
@@ -106,3 +106,107 @@ What it shows:
 - The dates are invented. Intervals within a hospital stay are kept, and a patient's stays keep their order if eICU orders them by discharge year and then hospital stay id, which is unverified ([docs/13](13-known-gaps.md#data-and-harmonisation)). The calendar date, season and weekday mean nothing.
 - Only 18 measurements are mapped. Anything else is concept 0 and never becomes a feature. The concept ids are local placeholders (2,000,000,001 and up) until the OHDSI vocabulary is loaded with `harmonifl.vocab.Vocabulary.load_athena`.
 - eICU records race and ethnicity in one field, so at least one of the two is unknown for every patient ([docs/13](13-known-gaps.md#data-and-harmonisation)).
+
+## 2. Quality gate: each hospital checks its own data before it may join
+
+**What it does.** Inside each hospital, before any training, it runs twelve checks on the hospital's OMOP database and decides whether the hospital may join. Eleven need only the hospital's own data (`harmonifl.dq.local_checks`). The twelfth (`harmonifl.dq.reference_checks`) compares the hospital with the whole network, through two network totals summed under secure aggregation. Each check gives a value and compares it with a threshold. A hospital that fails any critical check sits out of training (`gate_excluded` in the results); two checks are only warnings. What leaves the hospital is the summary from `harmonifl.dq.gate`: the verdict and, for each check, its name, value, threshold and result, except that the two checks that are raw patient counts give their value only when it is 0.
+
+**Why.** The mistakes section 1 lets through (a Fahrenheit vital, a unit labelled wrongly, a lab name the map lacks) don't stop the pipeline: they turn into features. Once updates are masked by secure aggregation, nobody can see which hospital sent a bad one, so a broken hospital has to be caught before training, where its data is ([docs/07](07-data-quality-gate.md#why-it-runs-inside-the-hospital)). The network comparison is for a fault no hospital can see on its own: recording only the deaths that happen in the ICU. A hospital's death rate can't show it, because hospitals' patients differ in how sick they are. Its share of deaths after ICU discharge, set against the network's, can.
+
+**Read these**, in this order:
+
+1. `harmonifl.dq.local_checks`: one SQL query per check, in the three groups OHDSI's DataQualityDashboard uses (conformance, completeness, plausibility). Each measurement's expected unit and plausible range come from `harmonifl.vocab.MEASURES`. Every check goes through `_check`, which rounds the value to four decimals and turns a missing value into 0, so a hospital with no measurements fails instead of passing. [docs/07](07-data-quality-gate.md#the-checks-harmonifldqpy) lists every check with its threshold.
+2. `harmonifl.dq.reference_contribution`: the two counts a hospital adds to the network totals, its in-hospital deaths and how many of them came more than an hour after the end of the hospital stay's last ICU stay.
+3. `harmonifl.dq.network_reference`: groups the hospitals by region, merges regions too small for secure aggregation (`harmonifl.secagg.merge_thin_groups`), adds each group's pairs with `harmonifl.secagg.secure_sum` (section 5) and adds up the group totals. Over the network, `harmonifl.coordinator.run` does the same over HTTP.
+4. `harmonifl.dq.reference_checks`: the hospital's share of deaths after ICU discharge, divided by the network's. It passes at 0.25 or more ([docs/07](07-data-quality-gate.md#the-network-comparison)).
+5. `harmonifl.dq.gate`: the summary that leaves the hospital. `passed` is true when every critical check passed. A check marked `is_count` gives its value only when it is 0, and `local=True` is the hospital's own view, with every value.
+6. Where it runs: in the simulator, `harmonifl.experiments.prepare` gates every hospital and `harmonifl.experiments.run_suite` trains only on those that passed. On the network, each node answers with `harmonifl.node_service.HospitalNode.dq_gate`, which first checks that the hospital's policy allows a `dq_summary` release and then records the release in the node's ledger. `harmonifl.synth.inject_fault` plants the four faults the gate is tested against.
+
+The tests are in `tests/test_dq_cohort.py`. `test_faults_fail_the_gate` plants each fault in turn and checks that the right check fails, `test_clean_network_passes_gate` passes every clean hospital, and `test_small_counts_leave_only_as_pass_fail` covers the count rule.
+
+**A tiny example.** Three hospitals in one region, 150 to 200 ICU stays each: one clean, one that records temperatures in Fahrenheit and one that records only the deaths that happen in the ICU. The table is what each hospital sends out. The last line is arithmetic the coordinator can do with it, and the line above it gives the counts each hospital keeps inside, to compare:
+
+```python
+import itertools
+import tempfile
+
+import duckdb
+
+from harmonifl import dq, synth
+from harmonifl.network import build_network
+from harmonifl.vocab import Vocabulary
+
+tables = synth.generate(synth.SynthConfig(seed=1, regions={"West": 3}, n_unknown_region=0,
+                                          stays_per_hospital=(150, 200)))
+clean, fahrenheit, drift = sorted(tables["hospital"].hospitalid)
+tables = synth.inject_fault(tables, fahrenheit, "temp_fahrenheit")
+tables = synth.inject_fault(tables, drift, "label_drift")
+names = {clean: "clean", fahrenheit: "Fahrenheit", drift: "ICU deaths only"}
+with tempfile.TemporaryDirectory() as tmp:
+    infos = build_network(tables, tmp, fhir_regions=())
+    cons = {i.hospital_id: duckdb.connect(i.db_path, read_only=True) for i in infos}
+    own = {h: dq.reference_contribution(con) for h, con in cons.items()}  # stays inside each hospital
+    reference = dq.network_reference({str(h): v for h, v in own.items()},  # summed under secure aggregation
+                                     {str(i.hospital_id): i.region for i in infos})
+    shared = {h: dq.gate(dq.local_checks(con, Vocabulary()) + dq.reference_checks(con, reference))
+              for h, con in cons.items()}  # what each hospital sends out
+    for con in cons.values():
+        con.close()
+
+print(f"network: {reference[0]:.0f} in-hospital deaths, {reference[1]:.0f} of them after ICU discharge")
+print(f"{'check':36}{'threshold':>9}" + "".join(f"{n:>17}" for n in names.values()))
+for k, c in enumerate(shared[clean]["checks"]):
+    cells = [shared[h]["checks"][k] for h in names]
+    print(f"{c['name'] + ('' if c['critical'] else ' (warning)'):36}{c['threshold']:>9}"
+          + "".join(f"{str(x['value']) + ('' if x['passed'] else ' FAIL'):>17}" for x in cells))
+print(f"{'passed: joins training':45}" + "".join(f"{str(shared[h]['passed']):>17}" for h in names))
+
+# The coordinator holds the totals and every shared ratio. Which counts fit them all?
+D, W = (int(x) for x in reference)
+ratio = {h: next(c["value"] for c in shared[h]["checks"] if c["name"] == "ward_death_share_vs_network")
+         for h in names}
+fits = {h: [(d, w) for d in range(D + 1) for w in range(min(d, W) + 1)
+            if round(w / max(d, 1) / (W / D), 4) == ratio[h]] for h in names}
+solutions = [combo for combo in itertools.product(*fits.values())
+             if sum(d for d, _ in combo) == D and sum(w for _, w in combo) == W]
+print("kept inside, (deaths, after ICU discharge):", [tuple(int(x) for x in own[h]) for h in names])
+print("all counts that fit what the coordinator holds:", solutions)
+```
+
+Output:
+
+```text
+network: 53 in-hospital deaths, 15 of them after ICU discharge
+check                               threshold            clean       Fahrenheit  ICU deaths only
+mapping_coverage_codes                   0.95              1.0              1.0              1.0
+mapping_coverage_rows                    0.98              1.0              1.0              1.0
+required_measures_present                 0.9              1.0              1.0              1.0
+unit_conformance                         0.99              1.0              1.0              1.0
+value_plausibility_worst_measure         0.99              1.0         0.0 FAIL              1.0
+lab_units_assumed_share (warning)         0.5              0.0              0.0              0.0
+gender_completeness (warning)            0.95              1.0              1.0              1.0
+outcome_completeness                     0.95              1.0              1.0              1.0
+measurement_within_visit                 0.99              1.0              1.0              1.0
+death_before_admission                      0              0.0              0.0              0.0
+label_leakage_deaths_in_window              0              0.0              0.0              0.0
+ward_death_share_vs_network              0.25           1.7667           1.1398         0.0 FAIL
+passed: joins training                                    True            False            False
+kept inside, (deaths, after ICU discharge): [(10, 5), (31, 10), (12, 0)]
+all counts that fit what the coordinator holds: [((10, 5), (31, 10), (12, 0))]
+```
+
+What it shows:
+
+- The network totals came from one secure sum over the three hospitals, which share a region. The clean hospital passes every check.
+- The Fahrenheit hospital's temperatures all lie outside 25 to 45 °C, so its worst measurement has no plausible values (0.0). Its `unit_conformance` is still 1.0, because the adapter labelled those values Celsius (section 1): the unit is right on paper and the numbers aren't.
+- The hospital that records only ICU deaths has 12 in-hospital deaths and none after ICU discharge, so its share is 0 and it fails. The other two score above 1 partly because its missing deaths pull the network's share down: the network totals count every hospital, the faulty ones too.
+- The two count checks are 0, so their values leave. Had one been 2, the hospital would send `None` in its place and fail; the 2 would appear only in `dq.gate(checks, local=True)`.
+- Every other value leaves exactly, to four decimals, not just as pass or fail. The last two lines show what that costs (below).
+
+**What it does not protect.**
+
+- **The ward-death ratio gives back the counts the secure sum hides.** The coordinator computed the network totals, so it can multiply each hospital's `ward_death_share_vs_network` by the network's share (15/53 here) and get that hospital's own share, a fraction of two of its counts. In the example only one set of counts fits the three shared ratios and the two totals, and it is each hospital's exact pair, which `reference_contribution` sent only masked. Four of those six counts are under 11, below which the project otherwise withholds counts. With only the network totals, the same arithmetic gives every hospital's pair on the `--small` network (6 of 6) and 5 of the 15 on the demo network, and narrows each of the other 10 to between 2 and 22 pairs. The networked coordinator also learns each region's totals, which can only narrow it further ([docs/13](13-known-gaps.md#data-quality-gate-doc)). Sending this check as pass/fail only, as the count checks are, would close the gap. It hasn't been done.
+- **The totals reach every hospital.** Over the network, the coordinator sends the totals to each node to compare with, so a hospital can subtract its own pair. In a study of three hospitals, any two together learn the third's.
+- **A hospital grades itself.** Each hospital runs the checks on its own data and reports the values; nothing checks that they are what its data gives. Malicious hospitals are outside the threat model ([docs/03](03-design-rationale.md#threat-model)).
+- **It sees only what it measures.** A wrong value inside the plausible range passes (temperatures recorded 2 °C too high), and so does a measurement with at most 1% of its values out of range. The thresholds are DataQualityDashboard-style defaults, not calibrated on real eICU (#25). The network comparison is relative: if most hospitals lost their ward deaths, the network's share would be low too, and none of them would fail.
+- **It protects calibration, not ranking.** In E8 (5 seeds), the planted faults didn't lower AUROC on the clean hospitals, and leaving the faulty hospitals out cost a little. What the gate removed was the faults' shift in calibration ([docs/07](07-data-quality-gate.md#what-e8-shows)).
