@@ -11,7 +11,7 @@ This guide explains the code. It does not give answers for the individual assess
 | 1 | Harmonise | `adapters/`, `vocab.py`, `omop.py`, `network.py` | [below](#1-harmonise-every-hospital-onto-the-same-codes-and-units) |
 | 2 | Quality gate | `dq.py` | [below](#2-quality-gate-each-hospital-checks-its-own-data-before-it-may-join) |
 | 3 | Cohort and features | `cohort.py` | [below](#3-cohort-and-features-the-same-query-at-every-hospital-one-row-per-patient) |
-| 4 | Federated learning | `fl.py` | not written yet |
+| 4 | Federated learning | `fl.py` | [below](#4-federated-learning-one-model-trained-where-the-rows-are) |
 | 5 | Secure aggregation | `secagg.py` | not written yet |
 | 6 | Differential privacy | `dp.py` | not written yet |
 | 7 | Audits | `audit/` | not written yet |
@@ -322,3 +322,179 @@ What it shows:
 - **The label trusts the discharge status.** The eICU path records a death only as a hospital stay whose discharge status is "Expired", dated at the hospital discharge (section 1), so a patient who dies after leaving hospital, at home or in a hospice, counts as a survivor. The cohort's rule checks the discharge location, not the status, so a stay with a location and no status is kept, as a survivor ([docs/13](13-known-gaps.md#model-and-evaluation)). A hospital that records only the deaths in its ICU gives its ward deaths label 0, which only the gate's network comparison catches (section 2).
 - **It describes only patients still in the ICU at hour 24.** Patients who die or leave earlier are not in the cohort, so the model's risks say nothing about them, and the risk card waits for hour 24 (section 9). Labs and vitals from before ICU admission (eICU gives them negative offsets) aren't used either.
 - **The features are a first-day summary.** The mean, minimum and maximum of 18 measurements, plus age and sex: no trends, treatments, diagnoses or reason for admission ([docs/13](13-known-gaps.md#model-and-evaluation)). A value with an unknown unit or outside the plausible range is dropped from the features, and if it was the measurement's only value the row shows the measurement as not taken; only the gate counts such values. The age is in whole years from the year of birth, with everyone over 89 at 90.
+
+## 4. Federated learning: one model, trained where the rows are
+
+**What it does.** It trains one model on every hospital's patients without moving their rows. Each hospital holds its cohort (section 3) in a `harmonifl.fl.Node`, which splits the patients into training, validation and test (60/20/20), takes the log of six skewed labs and scales every feature with the network's means and standard deviations, made from sums the hospitals add up (`harmonifl.fl.federated_normalization`). Then `harmonifl.fl.run` trains in rounds. In each round every hospital starts from the current model, trains for one pass over its own training patients (`harmonifl.fl.local_train`: plain SGD, or DP-SGD, section 6) and sends its change in the weights times its number of training patients, plus that number. Adding these up and dividing by the total patients gives the patient-weighted average of the hospitals' models: FedAvg. In the hierarchical mode the hospitals of a region do this among themselves, once or more per national round (`region_rounds`), and the nation averages the regions' models the same way. After every national round the federated validation loss, the patient-weighted mean of each hospital's log-loss on its validation patients, decides which round's model is kept. The intercept is then refitted on the validation patients (`harmonifl.fl.federated_recalibrate`) and each hospital scores its test patients (`harmonifl.fl.evaluate`). The four modes are the suite's first arms: `local` (E1, each hospital alone), `central` (E2, every row pooled: the yardstick, which a real network couldn't run), `flat` (E3, every hospital reports to the nation) and `hier` (E4 and every arm after it).
+
+**Why.** One hospital rarely has enough patients: on the 15-hospital synthetic network of [docs/10](10-experiments-and-results.md), hospitals training alone averaged 0.65 AUROC and the worst scored 0.49. Pooling every row would fix that, and is what privacy law and data agreements rule out. Weighting by patients is what makes the average stand in for pooled training. With one gradient step on all of a hospital's training patients per round, FedAvg is gradient descent on the pooled data exactly, because the patient-weighted average of the hospitals' average gradients is the pooled average gradient. With batches of 32 each hospital takes several steps on its own patients before the average, and FedAvg only approximates it. The hierarchy follows how the network is organised: eICU's hospitals sit in four census regions ([docs/03](03-design-rationale.md)), and a region is the group for secure aggregation (section 5), so the regional aggregator sees only masked updates and the nation only regional sums. With one regional round per national round the hierarchy gives exactly the flat model; with more (HierFAVG, [docs/02](02-background-research.md)) a region's hospitals average among themselves more often than the nation combines. Scaling with the network's means and SDs makes a scaled value mean the same at every hospital, which each hospital's own means and SDs wouldn't. And every arm chooses its round and its learning rate by the same rule, so the arms compare fairly ([docs/10](10-experiments-and-results.md#protocol)).
+
+**Read these**, in this order:
+
+1. `harmonifl.fl.FLConfig`: a run's settings: `mode`, `model` (`logreg`, one linear layer with 74 weights and an intercept, or `mlp`, which the audits use), `rounds`, `region_rounds`, `local_epochs`, `batch_size`, `lr`, `secagg`, `min_k`, `thin_policy`, `dp` and `select_best`. `harmonifl.experiments.BASE` is the suite's: hierarchical, 20 rounds, batches of 32. E4 to E11 run 10 national rounds of 2 regional rounds, so each hospital trains 20 times, as in E3.
+2. `harmonifl.fl.Node`: the split by patient, shuffled with a fixed seed; the log of the labs in `harmonifl.fl.LOG_KEYS`; `stats_contribution`, each feature's sum, sum of squares and count over the training patients; and `set_normalization`. Then `harmonifl.fl.federated_normalization`, which adds the contributions up group by group (by secure sum when the arm uses secure aggregation), turns the totals into the network's means and SDs, and has every hospital scale its rows: a missing value becomes 0, the network average, and every value is clipped to ±6 SDs.
+3. `harmonifl.fl.make_groups`: who adds up with whom: everyone in one group (`flat`, `central`), each hospital alone (`local`) or one group per region (`hier`). A region with fewer than `min_k` hospitals is merged into the smallest other group by `harmonifl.secagg.merge_thin_groups`, unless `thin_policy` is `keep` (E9).
+4. `harmonifl.fl.local_train`: one hospital's training from the current model: `local_epochs` passes over its training patients in batches of `batch_size`, by SGD at learning rate `lr`, or by DP-SGD through Opacus when `dp` is set (section 6). It returns the new weights.
+5. `harmonifl.fl.run`: the rounds. In each group and regional round, each hospital sends `(w_i − w_g) × n_i` and `n_i`, and the group's model moves by the sum's first 75 numbers divided by its last (`_aggregate`, a secure sum when `secagg` is set). After its regional rounds each region hands on its model times its patients, and its patients; the nation's model is their sum divided by the total. `_federated_val_loss` scores every national round, and with `select_best` the best one is kept. `harmonifl.fl.RunResult` holds the weights, the round kept, the validation losses, the groups and, under DP, each hospital's ε.
+6. After training, as `harmonifl.experiments.run_suite` does it for every arm: `harmonifl.experiments._tuned` runs the arm at each of the three learning rates in `harmonifl.experiments.LR_GRID` and keeps the one with the lowest federated validation loss; the DP arms try `harmonifl.experiments.DP_LR_GRID` on a public synthetic proxy network instead, so their ε covers one private run. `harmonifl.fl.federated_recalibrate` refits the intercept by Newton's method on sums of the validation patients' gradients and Hessians, and `harmonifl.fl.fold_recalibration` folds it into the model's intercept. `harmonifl.fl.local_intercepts` gives E10 and E11 each hospital's own intercept, kept on site. `harmonifl.fl.evaluate` scores every hospital's test patients with the released model and pools them; its worst-hospital AUROC counts only hospitals with at least 5 test deaths.
+7. Over the network, `harmonifl.coordinator.run` runs the same rounds over HTTP. Each hospital node computes its update in `harmonifl.node_service.HospitalNode` (the `train` operation), and the validation loss comes as a secure sum over all the hospitals.
+
+The tests are in `tests/test_privacy.py`: `test_hierarchy_with_one_regional_round_equals_flat`; `test_federated_recalibration_matches_pooled_fit_and_folds_into_model` and `test_intercept_only_recalibration_matches_observed_rate` for the recalibration; `test_site_intercepts_shrink_each_hospitals_calibration_gap` for the site intercepts; and `test_dp_arms_tune_on_proxy_and_train_once` for the tuning. `test_networked_federation_equals_in_process_simulator` in `tests/test_network.py` shows that without DP the networked model is the simulator's to within 1e-6. No test checks that FedAvg and the validation loss weight each hospital by its patients, or that the network's means and SDs are those of the pooled rows; the example below shows all three, and `test_study_guide_examples_print_what_it_shows` runs it.
+
+**A tiny example.** Six synthetic hospitals in two regions of three, 114 to 292 cohort patients each, through sections 1 and 3. First the split and the normalisation; then one round of flat FedAvg done by hand, next to `fl.run`'s; then what weighting and the hierarchy give exactly; then four of the suite's arms, each choosing its learning rate as the suite does; and last the recalibration:
+
+```python
+import tempfile
+from dataclasses import replace
+
+import duckdb
+import numpy as np
+import torch
+from torch.nn.utils import parameters_to_vector
+
+from harmonifl import cohort, experiments, fl, synth
+from harmonifl.network import build_network
+from harmonifl.vocab import Vocabulary
+
+tables = synth.generate(synth.SynthConfig(seed=1, regions={"Midwest": 3, "West": 3}, n_unknown_region=0,
+                                          stays_per_hospital=(150, 250)))
+with tempfile.TemporaryDirectory() as tmp:
+    infos = build_network(tables, tmp, fhir_regions=())
+    frames = {}
+    for i in infos:  # section 3's cohort, built inside each hospital
+        con = duckdb.connect(i.db_path, read_only=True)
+        frames[i.hospital_id] = cohort.build(con, Vocabulary())
+        con.close()
+
+
+def hospitals():  # fresh nodes for every run, as the suite makes them
+    return [fl.Node(i, frames[i.hospital_id]) for i in infos]
+
+
+nodes = hospitals()
+print("hospital region  patients train val test test deaths")
+for n in nodes:
+    print(f"{n.id:9}{n.info.region:8}{len(frames[n.info.hospital_id]):>9}{n.n('train'):>6}{n.n('val'):>4}"
+          f"{n.n('test'):>5}{int(n.y['test'].sum()):>12}")
+
+# Normalisation: each region adds up its hospitals' sums; the network's mean and SD come from the totals
+groups = fl.make_groups(nodes, fl.FLConfig())  # hierarchical with min_k=3: here one group per region
+mean, std = fl.federated_normalization(nodes, groups, use_secagg=True)
+pooled = np.concatenate([n.raw["train"] for n in nodes])  # every training row in one place, which nobody has
+same = np.nanstd(pooled, 0) == 0  # features with one value for every training patient
+print("network means equal those of all training rows pooled:", np.allclose(mean, np.nanmean(pooled, 0)),
+      "| SDs too, where patients differ:", np.allclose(std[~same], np.nanstd(pooled, 0)[~same]))
+print("the same for every training patient:", ", ".join(np.array(fl.FEATURES)[same]), "| SD", " ".join(f"{s:g}" for s in np.unique(std[same])))
+f = len(fl.FEATURES)
+for g, members in groups.items():  # the exact sums each region's secure sum hands on
+    total = sum(n.stats_contribution() for n in members)
+    missing = {k[:-8]: int(total[j]) for j, k in enumerate(fl.FEATURES) if k.endswith("_missing")}
+    print(f"{g} sums: {int(total[2 * f])} training patients, {int(total[1])} male, 1 to 10 missing:",
+          ", ".join(f"{k} {v}" for k, v in missing.items() if 0 < v < 11))
+
+# Round 1 of flat FedAvg by hand, as fl.run does it
+cfg = fl.FLConfig(mode="flat", rounds=1, select_best=False)
+nodes = hospitals()
+fl.federated_normalization(nodes, {"all": nodes}, use_secagg=False)
+torch.manual_seed(cfg.seed)  # every hospital starts from the same model
+w0 = parameters_to_vector(fl.make_model(cfg.model, f).parameters()).detach().numpy().astype(float)
+sent = {}
+for n in nodes:
+    w_n = fl.local_train(n, w0, cfg, round_seed=fl._seed(cfg.seed, 0, 0, n.id))  # one epoch, batches of 32
+    sent[n.id] = np.append((w_n - w0) * n.n(), n.n())  # what leaves the hospital
+total = sum(sent.values())
+w1 = w0 + total[:-1] / total[-1]
+print("each hospital sends", len(sent["h001"]), "numbers, the last its training patients:",
+      " ".join(str(int(v[-1])) for v in sent.values()), "| total", int(total[-1]))
+print("the new model equals fl.run's after round 1:", np.allclose(w1, fl.run(hospitals(), cfg).weights))
+
+
+def model(**kw):  # the model fl.run keeps after 5 rounds
+    return fl.run(hospitals(), fl.FLConfig(rounds=5, **kw)).weights
+
+
+full = {"batch_size": 10 ** 6, "lr": 1.0}  # one batch of every training patient: one gradient step a round
+print("one full batch a round: flat FedAvg equals pooled training:",
+      np.allclose(model(mode="flat", **full), model(mode="central", **full), atol=1e-6))
+print("batches of 32:          flat FedAvg equals pooled training:",
+      np.allclose(model(mode="flat"), model(mode="central"), atol=1e-6))
+print("one regional round:     hierarchical equals flat:", np.allclose(model(mode="hier"), model(mode="flat"), atol=1e-6))
+print("two regional rounds:    hierarchical equals flat:",
+      np.allclose(model(mode="hier", region_rounds=2), model(mode="flat"), atol=1e-6))
+
+# Four of the suite's arms, each choosing its learning rate as the suite does
+base = experiments.BASE  # hierarchical, 20 rounds, batches of 32
+arms = {"E1 each hospital alone": replace(base, mode="local"), "E2 all data pooled": replace(base, mode="central"),
+        "E3 flat FedAvg": replace(base, mode="flat"),
+        "E4 hierarchical": replace(base, rounds=base.rounds // 2, region_rounds=2)}
+print("arm                     learning rate    kept round  test AUROC")
+for name, arm in arms.items():
+    res, ns, _, _ = experiments._tuned(infos, frames, arm, 0, True)
+    kept = f"{res.best_round} of {arm.rounds}" if arm.mode != "local" else "per hospital"
+    print(f"{name:24}{res.cfg.lr:>13}{kept:>14}{fl.evaluate(ns, res)['pooled']['auroc']:>12.3f}")
+    if name == "E3 flat FedAvg":
+        e3, e3_nodes = res, ns
+print("E3's weights on the features that never vary are still their starting values:",
+      np.array_equal(e3.weights[:-1][same], w0[:-1][same]))
+
+y = np.concatenate([n.y["val"] for n in e3_nodes])
+before = np.concatenate([fl.predict(e3.cfg.model, e3.weights, n.X["val"]) for n in e3_nodes])
+print("E3's validation loss in its kept round is the log-loss of all validation patients pooled:",
+      np.isclose(e3.history[e3.best_round - 1]["val_loss"], fl.bce(y, before)))
+
+# After training: federated intercept recalibration on the validation patients
+a, c = fl.federated_recalibrate(e3_nodes, e3)
+after = np.concatenate([fl.predict(e3.cfg.model, fl.fold_recalibration(e3.cfg.model, e3.weights, a, c), n.X["val"])
+                        for n in e3_nodes])
+print(f"E3 on {len(y)} validation patients, {int(y.sum())} of whom died: predicted deaths {before.sum():.2f},"
+      f" after recalibration {after.sum():.2f}")
+```
+
+Output:
+
+```text
+hospital region  patients train val test test deaths
+h001     Midwest       136    82  27   27           2
+h002     Midwest       187   113  37   37           2
+h003     Midwest       114    69  23   22           2
+h004     West          292   176  58   58           2
+h005     West          122    74  24   24           2
+h006     West          131    79  26   26           4
+network means equal those of all training rows pooled: True | SDs too, where patients differ: True
+the same for every training patient: heart_rate_missing, resp_rate_missing, spo2_missing, temperature_missing, sbp_missing, dbp_missing, mbp_missing | SD 1e-06
+Midwest sums: 264 training patients, 154 male, 1 to 10 missing: bun 8, sodium 4, potassium 7, glucose 8
+West sums: 329 training patients, 185 male, 1 to 10 missing: creatinine 9, bun 10, potassium 9, platelets 10
+each hospital sends 76 numbers, the last its training patients: 82 113 69 176 74 79 | total 593
+the new model equals fl.run's after round 1: True
+one full batch a round: flat FedAvg equals pooled training: True
+batches of 32:          flat FedAvg equals pooled training: False
+one regional round:     hierarchical equals flat: True
+two regional rounds:    hierarchical equals flat: False
+arm                     learning rate    kept round  test AUROC
+E1 each hospital alone            0.3  per hospital       0.591
+E2 all data pooled                0.3       3 of 20       0.749
+E3 flat FedAvg                    0.3      19 of 20       0.738
+E4 hierarchical                   0.3      10 of 10       0.745
+E3's weights on the features that never vary are still their starting values: True
+E3's validation loss in its kept round is the log-loss of all validation patients pooled: True
+E3 on 195 validation patients, 20 of whom died: predicted deaths 21.26, after recalibration 20.00
+```
+
+What it shows:
+
+- Each hospital splits its own patients: 60% for training, 20% for validation, 20% for test. The test sets are small, 22 to 58 patients with 2 to 4 deaths each, too few for one hospital's AUROC to mean much. That is why `evaluate` leaves hospitals with fewer than 5 test deaths out of the worst-hospital AUROC (here, all six) and why the arms below are compared on the 194 test patients pooled.
+- The network's means are those of the pooled training rows, and so are the SDs of every feature on which patients differ, though only each region's sums left the hospitals. Seven features have one value for every training patient: each vital's missing flag, because every synthetic patient has its vitals. Their SD is 0, and `federated_normalization` keeps 1e-6 for it. Its line `std[std < 1e-6] = 1.0` means to put 1 there instead, but the floor of 1e-12 it puts under each variance makes such an SD exactly 1e-6, so the line never applies. Scaled, these features are 0 for every training patient, so training without DP never moves their weights (the line about E3's weights; under DP only the noise moves them). A later patient without that vital, in validation, in test or at the bedside (`harmonifl.fl.score_frame`), would be scaled to the clip at 6 instead of to 1, and moved by six times a weight still at its random start. The synthetic generator records each vital hourly with 5% of readings missing, so no synthetic cohort patient lacks one (none on the `--small`, the 15-hospital demo or the 22-hospital network), and no reported number changes ([docs/13](13-known-gaps.md#model-and-evaluation), not fixed).
+- Each region's sums are exact. The Midwest's give its 264 training patients, 154 of them male, and how many lack each measurement, among them 4 without sodium. Eight of these counts are between 1 and 10, below the 11 under which the project otherwise withholds a count (section 2). Nothing withholds them here ([docs/13](13-known-gaps.md#privacy-doc)).
+- In round 1 every hospital sends 76 numbers: its 75 weight changes (74 features and the intercept) times its training patients, and that number. The sum's last number is the network's 593 training patients, and dividing the rest by it counts each hospital's change in proportion to its patients: h004's 176 count two and a half times as much as h003's 69. Done by hand, the round gives exactly `fl.run`'s first.
+- With one batch of all its training patients, each hospital takes one gradient step a round, and FedAvg is gradient descent on the pooled data (E2 with the same full batches), to within rounding. With batches of 32 each hospital takes 3 to 6 steps on its own patients before the average, and the two differ. The hierarchy with one regional round is the flat model, for the same reason as the weighting: the nation's patient-weighted average of the regions' patient-weighted averages is the patient-weighted average of the hospitals. With two regional rounds a region's hospitals average among themselves twice before the nation combines, and the model differs.
+- The hospitals alone (E1), each scoring its own test patients, rank the pooled test patients worst. Pooled (E2), flat (E3) and hierarchical (E4) training are close, and on one seed with 194 test patients and 14 deaths the differences between them mean little; [docs/10](10-experiments-and-results.md) has these arms on a 15-hospital synthetic network over 3 seeds. Every arm here chose 0.3 from `LR_GRID`. E2 takes 19 steps a round over all 593 training patients, so its validation loss is lowest after round 3; E3's is lowest after round 19 of 20, and E4's after its last. E3's validation loss for the round it kept is the log-loss of all 195 validation patients pooled: the patient-weighted mean of the hospitals' losses is the pooled mean.
+- The recalibration moves only the intercept, until the validation patients' predicted deaths add up to the 20 who died. It changes no AUROC: adding the same number to every patient's logit keeps their order.
+
+**What it does not protect.**
+
+- **Federated learning keeps the rows in, not what they say.** In E3 and E4 the aggregator sees every hospital's 76 numbers, so it learns each hospital's exact number of training patients and an update computed from its patients. The gradient-inversion probe in `harmonifl.audit.inversion` (section 7) rebuilds a patient's features exactly from that patient's gradient, and from a hospital's whole update, or even a regional secure sum, still comes closer to a real patient than a random guess: cosine similarity 1.000, 0.719 and 0.504, against 0.234 at random ([docs/09](09-privacy.md#audits-audit)). Secure aggregation (section 5) hides each hospital's update in its region's sum; only DP-SGD (section 6) limits what the updates, the sums and the released model tell about any one patient. E1 to E5 use no DP, so nothing bounds what their models give away.
+- **The sums that leave are exact.** Under secure aggregation a region's sum still gives its total of training patients, and the nation gets each region's model. The normalisation sums give each region's numbers of training patients, of male patients and of patients missing each measurement, without noise (the ledger says so): eight of those counts are under 11 in the example, and one on the 15-hospital demo network. A measurement that only one training patient in a region had would hand on that patient's own values. Recorded in [docs/13](13-known-gaps.md#privacy-doc), not fixed.
+- **Validation patients are used without noise.** Every arm, the DP ones too, chooses its round on the federated validation loss, the non-private arms their learning rate as well, and the recalibration is fitted on validation sums. None of this is under DP, so ε covers the training patients only ([docs/13](13-known-gaps.md#privacy-doc)). Over the network the coordinator also learns the network's validation loss after every round, and the number of validation patients.
+- **One model for the network, weighted by patients.** Every average counts a hospital by its patients, so the model fits the network's patients as a whole, which the largest hospitals dominate. A hospital whose patients differ gets a model calibrated for the network, not for itself. E10 and E11 let each hospital shift the intercept to its own baseline, on site (`local_intercepts`), and E13 measures what DP costs each hospital ([docs/21](21-calibration-study.md)).
+- **Every hospital is trusted to train as agreed.** Nothing checks that an update came from the hospital's own patients or from the agreed training. A hospital can send any 76 numbers and move the shared model, and under secure aggregation nobody can tell which hospital did. There is no robust aggregation; malicious or poisoning hospitals are outside the threat model ([docs/03](03-design-rationale.md#threat-model)).
+- **In the simulator, "sends" is a function call.** One program holds every hospital's rows, so the walls between hospitals, regions and the nation are only in the code's structure. Over the network each hospital is its own process behind its own API ([docs/17](17-networked-federation.md)), so far on one machine and on synthetic data ([docs/13](13-known-gaps.md#system-and-deployment)).
