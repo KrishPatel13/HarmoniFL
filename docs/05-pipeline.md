@@ -39,7 +39,7 @@ About a dozen checks run inside the hospital: codes mapped, units correct, measu
 
 ## 4. Build the dataset
 
-One query, run identically at every hospital: adults, ICU stay of at least 24 hours, discharge status recorded, first ICU stay only. Each row holds 74 numbers (age, sex, mean/min/max of 18 measurements over the first 24 hours, and 18 missing flags) and a label (died during that hospital admission). Details: [Cohort and features](08-cohort-and-features.md).
+One query, run identically at every hospital: adults, ICU stay of at least 24 hours, discharge location recorded, first ICU stay only. Each row holds 74 numbers (age, sex, mean/min/max of 18 measurements over the first 24 hours, and 18 missing flags) and a label (died during that hospital admission). Details: [Cohort and features](08-cohort-and-features.md).
 
 ## 5. Train locally with privacy
 

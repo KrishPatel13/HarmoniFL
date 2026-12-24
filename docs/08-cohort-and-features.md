@@ -8,7 +8,7 @@ Every hospital runs the same query on its own OMOP database (`harmonifl/cohort.p
 |---|---|
 | Age | ≥ 18 (`min_age`) |
 | ICU stay length | ≥ 24 hours (`min_icu_hours`) |
-| Discharge status | Recorded |
+| Discharge location (disposition) | Recorded |
 | Stays per patient | First ICU stay only (`first_stay_only=True`) |
 | Implausible values | Dropped from features (`drop_implausible=True`); still kept in OMOP and counted by the quality gate |
 

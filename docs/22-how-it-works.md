@@ -10,7 +10,7 @@ This guide explains the code. It does not give answers for the individual assess
 |---|---|---|---|
 | 1 | Harmonise | `adapters/`, `vocab.py`, `omop.py`, `network.py` | [below](#1-harmonise-every-hospital-onto-the-same-codes-and-units) |
 | 2 | Quality gate | `dq.py` | [below](#2-quality-gate-each-hospital-checks-its-own-data-before-it-may-join) |
-| 3 | Cohort and features | `cohort.py` | not written yet |
+| 3 | Cohort and features | `cohort.py` | [below](#3-cohort-and-features-the-same-query-at-every-hospital-one-row-per-patient) |
 | 4 | Federated learning | `fl.py` | not written yet |
 | 5 | Secure aggregation | `secagg.py` | not written yet |
 | 6 | Differential privacy | `dp.py` | not written yet |
@@ -210,3 +210,115 @@ What it shows:
 - **A hospital grades itself.** Each hospital runs the checks on its own data and reports the values; nothing checks that they are what its data gives. Malicious hospitals are outside the threat model ([docs/03](03-design-rationale.md#threat-model)).
 - **It sees only what it measures.** A wrong value inside the plausible range passes (temperatures recorded 2 °C too high), and so does a measurement with at most 1% of its values out of range. The thresholds are DataQualityDashboard-style defaults, not calibrated on real eICU (#25). The network comparison is relative: if most hospitals lost their ward deaths, the network's share would be low too, and none of them would fail.
 - **It protects calibration, not ranking.** In E8 (5 seeds), the planted faults didn't lower AUROC on the clean hospitals, and leaving the faulty hospitals out cost a little. What the gate removed was the faults' shift in calibration ([docs/07](07-data-quality-gate.md#what-e8-shows)).
+
+## 3. Cohort and features: the same query at every hospital, one row per patient
+
+**What it does.** Inside each hospital, one SQL query on the hospital's OMOP database picks the patients and builds the rows the model learns from: one row per patient, for the patient's first ICU stay, if the patient was at least 18, stayed in the ICU at least 24 hours and has a recorded hospital discharge location. Each row holds 74 numbers from the first 24 hours of that stay (`age`, `male`, and for each of the 18 measurements its mean, minimum and maximum, and a flag that is 1 when it wasn't measured) and the label: 1 if the patient died during the hospital stay that contains the ICU stay, otherwise 0. The rows stay inside the hospital.
+
+**Why.** A shared model means something only if every hospital asks it the same question about the same kind of patient. Harmonisation (section 1) gave every hospital the same codes and units, so one query runs unchanged everywhere and gives the same 74 numbers and the same label. The prediction is made at hour 24 of the ICU stay from that first day's measurements, as first-day severity scores such as APACHE are, so a patient has to still be in the ICU at hour 24 to be in the cohort. One row per patient is a privacy choice: DP-SGD (section 6) protects each training row, so with one row per patient it protects each patient ([docs/08](08-cohort-and-features.md#why-only-the-first-stay)).
+
+**Read these**, in this order:
+
+1. `harmonifl.cohort.CohortSpec`: the rules and their defaults: age at least 18 (`min_age`), an ICU stay of at least 24 hours (`min_icu_hours`), a 24-hour feature window (`window_hours`), first ICU stay only (`first_stay_only`) and implausible values left out of the features (`drop_implausible`). `to_dict` is how a release records which cohort it counted, as the feasibility counts' ledger entries do.
+2. `harmonifl.cohort.cohort_sql`: who is in, and the label, as one query over `visit_detail` (ICU stays), `visit_occurrence` (hospital stays), `person` and `death`. `stay_rank` numbers each patient's ICU stays by start time before any rule is applied. The age is the year of ICU admission minus the year of birth. `died` is true when the patient's death falls between the start of the hospital stay and a day after its end.
+3. `harmonifl.cohort.build`: runs that query, then a second one for the features. It takes every `measurement` row of the ICU stay from admission up to, but not including, hour 24 that has a known unit (unit concept not 0) and, by default, lies inside the plausible range in `harmonifl.vocab.MEASURES`, and computes each measurement's mean, minimum and maximum. `harmonifl.cohort.FEATURES` lists the 74 columns in the order the model sees them. A missing flag is 1 when the measurement had no usable value in the window; its mean, minimum and maximum are then missing (NaN) too.
+4. Who runs it: `harmonifl.experiments.prepare` builds two cohorts at every hospital, first stays and every stay (for E6), and a hospital node builds the first-stay cohort when it starts (`harmonifl.node_service.HospitalNode`). The same `cohort_sql` is what the feasibility counts count (`harmonifl.analytics.feasibility`), what `harmonifl query` groups (`harmonifl.query.answer`) and where the gate's `label_leakage_deaths_in_window` check looks (section 2), so "the cohort" is the same stays everywhere.
+5. What happens to the rows next is section 4: `harmonifl.fl.Node` splits them by patient into training, validation and test (60/20/20) and takes the log of six skewed labs (`harmonifl.fl.LOG_KEYS`), and `harmonifl.fl.federated_normalization` scales every feature with means and standard deviations for the whole network ([docs/08](08-cohort-and-features.md#before-training-harmoniflflpy)).
+
+The tests are in `tests/test_dq_cohort.py`: `test_labels_match_ground_truth` checks each label against the synthetic generator's own record of who died, and that no patient has two rows. `test_cds_hooks_card_matches_federated_cohort_features` in `tests/test_cds.py` checks that the bedside service builds the same 74 features from FHIR for a cohort patient (section 9). No test checks the rules one at a time; the example below exercises each of them, and `test_study_guide_examples_print_what_it_shows` runs it.
+
+**A tiny example.** One hospital with six patients and eight ICU stays, as eICU tables, through section 1's adapter into an OMOP database, and then both cohorts: first stays (the default) and every stay (E6's). Patient A also has a few measurements:
+
+```python
+import tempfile
+
+import pandas as pd
+
+from harmonifl import cohort, omop
+from harmonifl.adapters import eicu
+from harmonifl.vocab import MEASURES, Vocabulary
+
+
+def stay(unit_stay, hospital_stay, patient, age, icu_hours, status="Alive", location="Home", gender="Male"):
+    """One eICU patient row: an ICU stay, and a hospital stay that ends a day after it."""
+    return {"patientunitstayid": unit_stay, "patienthealthsystemstayid": hospital_stay, "uniquepid": patient,
+            "gender": gender, "age": age, "ethnicity": "Caucasian", "hospitaladmitoffset": -60,
+            "hospitaldischargeyear": 2015, "hospitaldischargeoffset": 60 * icu_hours + 1440,
+            "unitdischargeoffset": 60 * icu_hours, "hospitaldischargelocation": location,
+            "hospitaldischargestatus": status}
+
+
+patient = pd.DataFrame([
+    stay(101, 11, "A", "18", 48),                                           # exactly 18
+    stay(102, 12, "B", "17", 48),                                           # 17 years old
+    stay(103, 13, "C", "58", 24), stay(104, 14, "C", "58", 72, "Expired", "Death"),  # 24 hours; dies later
+    stay(105, 15, "D", "80", 48, location=""),                              # no discharge location
+    stay(106, 16, "E", "> 89", 72, "Expired", "Death", gender="Female"),     # dies in hospital
+    stay(107, 17, "F", "45", 10), stay(108, 18, "F", "45", 48),             # first ICU stay 10 hours
+])
+tables = {
+    "hospital": pd.DataFrame({"hospitalid": [7]}),
+    "patient": patient,
+    "lab": pd.DataFrame({"patientunitstayid": [101, 101], "labresultoffset": [120, 120],
+                         "labname": ["creatinine", "glucose"], "labresult": [150.0, 140.0],
+                         "labmeasurenamesystem": ["umol/L", "mg%"]}),
+    "vitalPeriodic": pd.DataFrame({"patientunitstayid": [101, 101, 101, 101],
+                                   "observationoffset": [60, 720, 1440, 60],
+                                   "heartrate": [80.0, 100.0, 150.0, None],
+                                   "temperature": [None, None, None, 98.6]}),
+    "vitalAperiodic": pd.DataFrame({"patientunitstayid": [101], "observationoffset": [60],
+                                    "noninvasivesystolic": [112.0]}),
+}
+vocab = Vocabulary()
+stcm = omop.load_source_to_concept_map(vocab)
+with tempfile.TemporaryDirectory() as tmp:
+    con = omop.create_node_db(f"{tmp}/hospital.duckdb", vocab, stcm)
+    omop.insert(con, eicu.to_omop(tables, vocab, stcm))
+    first = cohort.build(con, vocab)  # the default CohortSpec(): first ICU stay only
+    every = cohort.build(con, vocab, cohort.CohortSpec(first_stay_only=False))  # E6's cohort
+    con.close()
+
+who = dict(zip(patient.patientunitstayid, patient.uniquepid))
+for name, frame in (("first ICU stay only", first), ("every stay (E6)", every)):
+    print(f"{name:21}" + "  ".join(f"{who[s]}/{s} label {y}" for s, y in zip(frame.visit_detail_id, frame.label)))
+print(len(cohort.FEATURES), "features:", ", ".join(cohort.FEATURES[:5]), "...", cohort.FEATURES[-1])
+print("age", list(first.age), "male", list(first.male))
+rows = first.set_index("visit_detail_id")
+for key in ("heart_rate", "creatinine", "glucose", "sbp", "temperature"):
+    print(f"A {key:12}" + "".join(f"{agg} {rows.loc[101, f'{key}_{agg}']:7.3f}   " for agg in cohort.AGGS)
+          + f"missing {rows.loc[101, f'{key}_missing']:.0f}")
+missing = {who[s]: int(sum(rows.loc[s, f"{m.key}_missing"] for m in MEASURES)) for s in rows.index}
+print("measurements missing, of", len(MEASURES), missing)
+```
+
+Output:
+
+```text
+first ICU stay only  A/101 label 0  C/103 label 0  E/106 label 1
+every stay (E6)      A/101 label 0  C/103 label 0  C/104 label 1  E/106 label 1  F/108 label 0
+74 features: age, male, creatinine_mean, creatinine_min, creatinine_max ... mbp_missing
+age [18, 58, 90] male [1.0, 1.0, 0.0]
+A heart_rate  mean  90.000   min  80.000   max 100.000   missing 0
+A creatinine  mean   1.696   min   1.696   max   1.696   missing 0
+A glucose     mean     nan   min     nan   max     nan   missing 1
+A sbp         mean 112.000   min 112.000   max 112.000   missing 0
+A temperature mean     nan   min     nan   max     nan   missing 1
+measurements missing, of 18 {'A': 15, 'C': 18, 'E': 18}
+```
+
+What it shows:
+
+- Three of the six patients are in. A is exactly 18 and C's first ICU stay lasted exactly 24 hours: both rules include their boundary. B is 17. D has no discharge location; the gate's `outcome_completeness` check measures how often that field is filled (section 2). F's first ICU stay lasted 10 hours, and the 48-hour stay months later doesn't take its place: `stay_rank` counts every ICU stay the patient has in this hospital's records before the rules apply, so a patient whose first stay fails a rule is left out altogether.
+- C's first stay has label 0 although C died in hospital, because the death came on a later hospital stay and the label covers only the hospital stay that contains the ICU stay. In E6's cohort C's second stay is in, with label 1, and so is F's 48-hour stay; C then has two rows.
+- eICU's "> 89" is 90 (section 1), so E's age is 90. `male` is 1 for OMOP's male concept and 0 otherwise, so a patient whose gender is unknown counts as not male.
+- A's heart rate comes from the readings at 1 and 12 hours (80 and 100). The 150 at exactly 24 hours is outside the window, which ends just before hour 24. Creatinine is 1.696 mg/dL, as converted in section 1. The systolic pressure 112 came from eICU's cuff column; an arterial line's systolic pressure has the same concept and would be averaged with it.
+- Glucose came in "mg%", a spelling `UNIT_CONVERSIONS` doesn't have, so OMOP kept its value with unit concept 0 (section 1) and the features leave it out: glucose counts as not measured. The temperature 98.6 lies outside 25 to 45 °C, so it is left out too, though it stays in OMOP, where the gate counts it. A hospital that records Fahrenheit and got past the gate would train with temperature missing for every patient.
+- C (in this example) and E have no measurements at all and still get rows, with all 18 missing flags at 1. Section 4 fills missing values with the network's average after scaling, and the flags tell the model which values were filled.
+
+**What it does not protect.**
+
+- **It is not a privacy step, but it sets the privacy unit.** The cohort holds every included patient's row in full, inside the hospital. Because each patient has one row, DP-SGD's guarantee for a row is a guarantee for a patient (section 6). E6's cohort has a row per stay, so there DP protects each stay: a patient with three stays is protected only as three separate rows, a weaker guarantee for the patient ([docs/08](08-cohort-and-features.md#why-only-the-first-stay)).
+- **"First" is per hospital.** Each hospital sees only its own records, so a patient treated at two hospitals has a row at each, and each hospital spends its ε on them: across k hospitals such a patient can lose up to k·ε ([docs/13](13-known-gaps.md#privacy-doc)). `harmonifl crosssite-check` counts these patients in real eICU, as one number.
+- **The label trusts the discharge status.** The eICU path records a death only as a hospital stay whose discharge status is "Expired", dated at the hospital discharge (section 1), so a patient who dies after leaving hospital, at home or in a hospice, counts as a survivor. The cohort's rule checks the discharge location, not the status, so a stay with a location and no status is kept, as a survivor ([docs/13](13-known-gaps.md#model-and-evaluation)). A hospital that records only the deaths in its ICU gives its ward deaths label 0, which only the gate's network comparison catches (section 2).
+- **It describes only patients still in the ICU at hour 24.** Patients who die or leave earlier are not in the cohort, so the model's risks say nothing about them, and the risk card waits for hour 24 (section 9). Labs and vitals from before ICU admission (eICU gives them negative offsets) aren't used either.
+- **The features are a first-day summary.** The mean, minimum and maximum of 18 measurements, plus age and sex: no trends, treatments, diagnoses or reason for admission ([docs/13](13-known-gaps.md#model-and-evaluation)). A value with an unknown unit or outside the plausible range is dropped from the features, and if it was the measurement's only value the row shows the measurement as not taken; only the gate counts such values. The age is in whole years from the year of birth, with everyone over 89 at 90.
