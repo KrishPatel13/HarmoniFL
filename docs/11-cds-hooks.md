@@ -49,3 +49,4 @@ Behaviour:
 1. ~~No 24-hour wait~~ and 2. ~~ICU admission time~~: fixed in v0.6 (#3).
 3. **Not connected to a real EHR.** Tested with synthetic FHIR requests only.
 4. **Actionability.** A mortality risk rarely changes one patient's care; a deterioration target would make the card more useful. See [Vision](01-vision-and-problem.md#honest-framing-where-wed-push-back-on-ourselves).
+5. **Where it doesn't mirror the cohort.** It reads only LOINC codings, while training also maps a hospital's local codes; it checks none of the cohort's rules on who is in; it scores with the network's intercept, not a hospital's own; and the model file carries the network's normalisation statistics, which aren't DP. Shown in [docs/22](22-how-it-works.md#9-risk-card-the-model-at-the-bedside-through-the-ehr), listed in [docs/13](13-known-gaps.md#decision-support-doc).

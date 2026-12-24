@@ -16,7 +16,7 @@ This guide explains the code. It does not give answers for the individual assess
 | 6 | Differential privacy | `dp.py` | [below](#6-differential-privacy-a-bound-on-what-any-one-patient-can-change) |
 | 7 | Audits | `audit/` | [below](#7-audits-attacking-our-own-training-to-test-the-privacy-claims) |
 | 8 | Ledger | `ledger.py` | [below](#8-ledger-a-record-of-every-release-and-the-statement-made-from-it) |
-| 9 | Risk card | `cds.py` | not written yet |
+| 9 | Risk card | `cds.py` | [below](#9-risk-card-the-model-at-the-bedside-through-the-ehr) |
 
 ## 1. Harmonise: every hospital onto the same codes and units
 
@@ -1136,3 +1136,169 @@ What it shows:
 - **It records what its writer says, when the writer records it.** The coordinator records the ε and the policy hash each node reports, and nothing compares the coordinator's ledger with the nodes'. `ts` is the writing machine's local time, without a time zone. A release that no code records isn't there: in the suite, the gate's summaries and the network totals they are measured against (section 2) and the validation loss that chooses each round (section 4) leave the hospitals without DP and get no entry; only the normalisation sums and the recalibration are recorded as releases without DP. A node's ε reaches its ledger only when the coordinator asks for it (section 6).
 - **The statement isn't the whole ledger.** It leaves out the suite's audits (above), every `release` entry, so a node's statement shows nothing the node sent, its ε included, and E12's `synthetic_release` entries, whose model releases carry the guarantee. It gives each model's ε on its own: unlike the counts' ε, the training ε of models trained on the same patients isn't added up. And from the coordinator's ledger after a DP run it gives nothing at all (the example). Writing σ and the steps as not reported, and listing a node's releases, would close the last two ([docs/13](13-known-gaps.md#privacy-doc)).
 - **It isn't anonymous.** No patient row goes into a ledger, but hospital ids, policies, each hospital's ε and the hospitals in each group do. The statement's σ range and its most steps are single hospitals' values that follow from their training-set sizes: 120 steps is 20 epochs of 6 batches of 32, so h004 has 161 to 192 training patients. `harmonifl share` copies the statement into the shareable summary of a real-data run, where E13's figures are each held to at least 4 hospitals ([docs/21](21-calibration-study.md#run), [docs/13](13-known-gaps.md#privacy-doc)).
+
+## 9. Risk card: the model at the bedside, through the EHR
+
+**What it does.** It puts a released model where a clinician works. `harmonifl serve` runs a small web service for one model file that implements the HL7 CDS Hooks `patient-view` hook. When a chart is opened, an EHR that supports CDS Hooks posts the patient's FHIR R4 resources to it: the Patient, the ICU Encounter and a Bundle of Observations (the "prefetch"). The service builds the same 74 features the cohort builds from OMOP (section 3), scores them with the model and answers with one card: the risk, how many measurements and observations it used, which model it was and under what privacy guarantee, and a "not for clinical use" label. Before hour 24 of the ICU stay it answers with the time the risk will be available instead, and with fewer than 5 of the 18 measurements it says there isn't enough data. Nothing is stored. The model is a file written by `harmonifl.fl.save_model`: the weights, the network's normalisation means and SDs, and a few fields of provenance. The suite saves two, E5 without DP and E7 at ε = 3, from its first seed (`models/E5_no_dp.npz` and `models/E7_eps3.npz`), and `harmonifl coordinate` saves one for each networked run ([docs/11](11-cds-hooks.md)).
+
+**Why.** A model that stays in a results file helps no patient: "Who would use it?" is one of the objections HarmoniFL answers (README). CDS Hooks is HL7's standard way for an EHR to call an outside service at a point in a clinician's work and send it FHIR resources, so any EHR that supports it can show the card. A score only means something if its inputs are built the way the training inputs were, so the service repeats the cohort's rules for a measurement: the same LOINC codes, the same UCUM units, the same plausible ranges, the first 24 hours from ICU admission, each measurement's mean, minimum and maximum and its missing flag. It waits for hour 24 for the same reason: every training patient had a full 24 hours of data (#3). The card names the model, the number of hospitals and the guarantee, so a reader can trace the number to a release; for the suite's models the artifact id is the one their `model_release` entry in the ledger carries (section 8).
+
+**Read these**, in this order:
+
+1. `harmonifl.cds.discovery`: the one service, its hook and its prefetch templates. The Observation search asks for the 18 LOINC codes in `harmonifl.vocab.MEASURES` and nothing else.
+2. `harmonifl.cds.create_app`, with `patient_view` inside it: an error (HTTP 412) without a patient or observations; the time from the request's `context.now` (meant for tests) or the clock; the card that waits for hour 24; the card for fewer than 5 measurements; otherwise `harmonifl.cds.card` with the risk from `harmonifl.fl.score_frame`.
+3. `harmonifl.cds.features_from_fhir`: an Observation counts only if its status is final, amended or corrected, it has a LOINC coding that `harmonifl.vocab.BY_LOINC` knows, `harmonifl.vocab.normalize` converts its unit, and the converted value is in the measurement's plausible range; then only the 24 hours from ICU admission are kept. Age is the year of ICU admission minus the year of birth, as in `harmonifl.cohort.cohort_sql`; male is 1 only for "male"; then each measurement's summaries (`harmonifl.cohort.AGGS`) and missing flag.
+4. `harmonifl.cds.icu_admission`: an Encounter with `partOf` is an ICU stay and its start is the ICU admission; otherwise the earliest location that names an ICU; otherwise the encounter's start, which the card warns may be the hospital admission; otherwise the first observation.
+5. `harmonifl.cds.card`: the indicator (critical at 30% or more, warning at 10% or more, otherwise info; the thresholds are illustrative) and the provenance, from the model file.
+6. `harmonifl.fl.save_model`, `harmonifl.fl.load_model` and `harmonifl.fl.score_frame`: the file holds `weights`, `mean`, `std` and `meta`. Scoring does what training did (section 4): `harmonifl.fl._transform` logs six labs (`harmonifl.fl.LOG_KEYS`), each feature is scaled by the file's mean and SD, a missing value becomes 0 (the mean) and everything is clipped at ±6. The suite saves its two models in `harmonifl.experiments.run_suite` after `harmonifl.experiments._recalibrate` has folded the network's intercept recalibration into the weights.
+7. `harmonifl serve` in `harmonifl/cli.py`, which runs the service on 127.0.0.1, and `scripts/cds_demo_request.py`, which sends it one synthetic patient.
+
+The tests are in `tests/test_cds.py`. `test_cds_hooks_card_matches_federated_cohort_features` renders one cohort patient of a synthetic hospital as FHIR and checks that the service's features equal the cohort's to 1e-6 and that the card's risk is `score_frame`'s; it also checks discovery and the 412. `test_cds_waits_for_hour_24_and_anchors_on_icu_admission` checks the card before and after hour 24 and the three ways of finding the ICU admission. Both render observations with LOINC codes only. No test sends a local code or a patient outside the cohort, or reads what the model file holds; the example below does, and `test_study_guide_examples_print_what_it_shows` runs it.
+
+**A tiny example.** Section 4's six hospitals train a model (hierarchical, 3 rounds, no DP), saved as the suite saves E5's, and the service runs in process behind FastAPI's test client. One patient, written by hand as an EHR would send her: an ICU encounter inside a hospital stay and twelve observations, three of which the card should not use. Then what the training path does with one of them, a child, the model file and a missing vital:
+
+```python
+import math
+import tempfile
+from fractions import Fraction
+
+import duckdb
+import numpy as np
+import pandas as pd
+from fastapi.testclient import TestClient
+
+from harmonifl import cds, cohort, fl, synth
+from harmonifl.adapters import fhir
+from harmonifl.network import build_network
+from harmonifl.omop import load_source_to_concept_map
+from harmonifl.vocab import MEASURES, Vocabulary
+
+work = tempfile.TemporaryDirectory()  # the hospitals' databases and the model file, removed at the end
+tables = synth.generate(synth.SynthConfig(seed=1, regions={"Midwest": 3, "West": 3}, n_unknown_region=0,
+                                          stays_per_hospital=(150, 250)))  # section 4's six hospitals
+nodes = []
+for i in build_network(tables, work.name, fhir_regions=()):
+    con = duckdb.connect(i.db_path, read_only=True)
+    nodes.append(fl.Node(i, cohort.build(con, Vocabulary())))
+    con.close()
+
+# A released model, saved the way the suite saves E5's (here 3 rounds, no DP, no recalibration)
+res = fl.run(nodes, fl.FLConfig(mode="hier", rounds=3, secagg="regional"))
+fl.save_model(f"{work.name}/model.npz", res, {"artifact_id": "guide-hier", "hospitals": len(nodes),
+                                              "epsilon_max": None, "delta": None, "unit_of_privacy": "patient"})
+client = TestClient(cds.create_app(f"{work.name}/model.npz"))
+service = client.get("/cds-services").json()["services"][0]
+print(service["hook"], service["id"], "prefetch:", ", ".join(service["prefetch"]))
+
+# One patient as an EHR would send her: an ICU encounter inside a hospital stay, and her observations
+t0 = pd.Timestamp("2024-01-10 08:00", tz="UTC")
+patient = {"resourceType": "Patient", "id": "p1", "gender": "female", "birthDate": "1950-04-02"}
+encounter = {"resourceType": "Encounter", "id": "icu1", "partOf": {"reference": "Encounter/hosp1"},
+             "period": {"start": t0.isoformat()}}
+
+
+def obs(code, value, unit, hours, status="final", system="http://loinc.org"):
+    return {"resourceType": "Observation", "status": status, "code": {"coding": [{"system": system, "code": code}]},
+            "valueQuantity": {"value": value, "code": unit},
+            "effectiveDateTime": (t0 + pd.Timedelta(hours=hours)).isoformat()}
+
+
+observations = [
+    obs("8867-4", 112, "/min", 1), obs("8867-4", 96, "/min", 20),                  # heart rate, twice
+    obs("8480-6", 88, "mm[Hg]", 1), obs("8462-4", 50, "mm[Hg]", 1), obs("8478-0", 63, "mm[Hg]", 1),
+    obs("9279-1", 24, "/min", 2), obs("59408-5", 93, "%", 2),                     # respiratory rate, SpO2
+    obs("8310-5", 100.4, "[degF]", 3),                                             # temperature in Fahrenheit
+    obs("2160-0", 150, "umol/L", 4), obs("2160-0", 1.4, "mg/dL", 26),             # creatinine; the 2nd after hour 24
+    obs("2345-7", 900, "mg/dL", 4, status="entered-in-error"),                     # a glucose entered in error
+    obs("LACT", 4.1, "mmol/L", 4, system=fhir.LOCAL_SYSTEM),                       # lactate under a local code
+]
+
+
+def request(pat, obs_list, hours):
+    return {"hook": "patient-view", "hookInstance": "guide",
+            "context": {"patientId": pat["id"], "now": (t0 + pd.Timedelta(hours=hours)).isoformat()},
+            "prefetch": {"patient": pat, "encounter": encounter,
+                         "observations": {"resourceType": "Bundle", "entry": [{"resource": o} for o in obs_list]}}}
+
+
+url = f"/cds-services/{cds.SERVICE_ID}"
+df, info = cds.features_from_fhir(patient, observations, encounter)
+print(info)
+print({k: round(float(df[k].iloc[0]), 3) for k in ("age", "heart_rate_mean", "temperature_max", "creatinine_max",
+                                                   "glucose_missing", "lactate_missing")})
+for hours in (3, 30):
+    card = client.post(url, json=request(patient, observations, hours)).json()["cards"][0]
+    print(f"hour {hours}: {card['indicator']}: {card['summary']}")
+print(card["detail"])
+
+# What the training ingest does with the local lactate code, and who else the card scores
+stcm = load_source_to_concept_map(Vocabulary())
+local = stcm[stcm.source_vocabulary_id == "LOCAL_FHIR"].set_index("source_code").key
+print("adapters.fhir.to_omop reads LACT as", local["LACT"])
+child = {**patient, "id": "p2", "birthDate": "2014-04-02"}
+card = client.post(url, json=request(child, observations, 30)).json()["cards"][0]
+print("born 2014, age", cds.features_from_fhir(child, observations, encounter)[0].age[0], "->", card["summary"])
+
+# The model file, and what its normalisation statistics give away
+model = fl.load_model(f"{work.name}/model.npz")
+print("model file:", np.load(f"{work.name}/model.npz").files)
+flags = [fl.FEATURES.index("male")] + [fl.FEATURES.index(f"{m.key}_missing") for m in MEASURES]
+shares = [Fraction(float(model["mean"][j])).limit_denominator(100_000) for j in flags]
+n = math.lcm(*(s.denominator for s in shares))
+lactate = 1 + [m.key for m in MEASURES].index("lactate")
+print("from the file alone:", n, "training patients,", int(shares[0] * n), "male,", int(shares[lactate] * n),
+      "without a lactate")
+train = np.vstack([nd.raw["train"] for nd in nodes])  # the hospitals' own training rows, to compare with
+print("in the hospitals:   ", len(train), "training patients,", int(train[:, flags[0]].sum()), "male,",
+      int(train[:, flags[lactate]].sum()), "without a lactate")
+
+# A vital every training patient had: its missing flag's SD is 1e-6, so a patient without it is scaled to the clip
+no_spo2 = [o for o in observations if o["code"]["coding"][0]["code"] != "59408-5"]
+df2, _ = cds.features_from_fhir(patient, no_spo2, encounter)
+j = fl.FEATURES.index("spo2_missing")
+z = np.clip(np.nan_to_num((fl._transform(df2) - model["mean"]) / model["std"], nan=0.0), -6, 6)
+print(f"spo2_missing: mean {model['mean'][j]:g}, SD {model['std'][j]:g}, scaled {z[0, j]:g}")
+print(f"risk with SpO2 {fl.score_frame(model, df)[0]:.3f}, without {fl.score_frame(model, df2)[0]:.3f},"
+      f" with its values but the flag set {fl.score_frame(model, df.assign(spo2_missing=1.0))[0]:.3f}")
+```
+
+Output:
+
+```text
+patient-view harmonifl-icu-mortality prefetch: patient, encounter, observations
+{'t0': '2024-01-10 08:00:00', 'anchor': 'ICU encounter', 'observations_used': 9, 'measures_present': 8, 'window_hours': 24}
+{'age': 74.0, 'heart_rate_mean': 104.0, 'temperature_max': 38.0, 'creatinine_max': 1.696, 'glucose_missing': 1.0, 'lactate_missing': 1.0}
+hour 3: info: ICU mortality risk available from 2024-01-11 08:00 UTC (after 24 h in the ICU)
+hour 30: warning: ICU mortality risk 28% (research prototype, not for clinical use)
+**Estimated in-hospital mortality risk: 27.7%**
+
+- Inputs: 8 of 18 measurements, 9 observations in the first 24 h of the ICU stay (from 2024-01-10 08:00:00).
+- Model: logreg trained across 6 hospitals by hierarchical federated learning with secure aggregation and no differential privacy (`guide-hier`).
+- Research prototype: not validated for clinical use; trained on data that may not represent this patient population.
+adapters.fhir.to_omop reads LACT as lactate
+born 2014, age 10.0 -> ICU mortality risk 25% (research prototype, not for clinical use)
+model file: ['weights', 'mean', 'std', 'meta']
+from the file alone: 593 training patients, 339 male, 296 without a lactate
+in the hospitals:    593 training patients, 339 male, 296 without a lactate
+spo2_missing: mean 0, SD 1e-06, scaled 6
+risk with SpO2 0.277, without 0.318, with its values but the flag set 0.428
+```
+
+What it shows:
+
+- Discovery offers one service, for `patient-view`, and asks the EHR to send the patient, the encounter and the observations with it.
+- Of the twelve observations the card used nine: both heart rates, the three pressures, the respiratory rate, the SpO2, the temperature and the first creatinine. 100.4 °F became 38.0 °C, and 150 µmol/L of creatinine became 1.696 mg/dL, as in section 1. The creatinine at hour 26 falls after the window, the glucose was entered in error, and the lactate came under a local code, which the card doesn't read, so glucose and lactate count as missing. That leaves 8 of 18 measurements. The encounter's `partOf` made its start the ICU admission.
+- At hour 3 the card gives no risk, only when it will: at hour 24. At hour 30 it gives 27.7%, a warning (10% to 30%), and names the model: logistic regression, 6 hospitals, no DP, its artifact id.
+- The training ingest reads the same local code as lactate: `adapters.fhir.to_omop` looks a code without LOINC up in the source-to-concept map. By default `harmonifl.network.build_network` has the first hospital in the West send FHIR with its lactates and creatinines under local codes, so its patients trained with both, while at its bedside the card would count both as missing. Discovery's Observation search asks for LOINC codes only, so an EHR wouldn't even send them.
+- A girl born in 2014 gets a risk too. Her age is 10 by the year difference (she is 9 on 10 January 2024; training counts age the same way), and the card checks none of the cohort's rules.
+- The file holds the weights, the network's means and SDs, and the provenance. The mean of a 0/1 feature is an exact fraction of the training patients, so the file alone gives counts: here the least common multiple of the 19 fractions' denominators is the network's 593 training patients, and the shares give 339 men and 296 patients without a lactate in their first 24 hours, the hospitals' exact numbers.
+- Every training patient had an SpO2, so its missing flag is 0 for all of them, its SD is the variance floor's 1e-6 (section 4), and a patient without one is scaled to the clip, 6. Without DP the flag's weight never moved from its random start, since the flag was 0 for every training patient. With her SpO2 values kept and only the flag set, her risk is 42.8% instead of 27.7%. Leaving the SpO2 out altogether also puts its values at the network's mean, which here pulls the risk back to 31.8%; how far the flag moves it depends on the random start ([docs/13](13-known-gaps.md#model-and-evaluation)).
+
+**What it does not protect.**
+
+- **It doesn't check who asks.** `harmonifl serve` listens on 127.0.0.1 only, and the service checks no token or certificate and accepts calls from any web page's origin, so that browser-based EHR simulators can call it. Any program on the machine gets a risk for any request, requests and cards travel as plain HTTP, and an EHR on another machine would need something in front of the service that HarmoniFL doesn't provide. With E5's model, which has no DP, the risks it answers are as open to membership inference as the model itself (section 7).
+- **Its features match training only when the EHR codes as the training data did.** It reads LOINC codings only, where the training ingest also maps a hospital's local codes, so at the synthetic network's local-code hospital lactate and creatinine are missing at the bedside (the example). It also takes a quantity's `unit` when its `code` is missing, which the training ingest doesn't, so such a value counts at the bedside, while in training it kept unit concept 0 and stayed out of the features. A missing value becomes the network's mean, as in training, but a vital that every training patient had gets a missing flag scaled to the clip (the example). `test_cds_hooks_card_matches_federated_cohort_features` renders LOINC codes only, so it can't see the first of these ([docs/13](13-known-gaps.md#decision-support-doc)).
+- **It scores patients the model never saw.** The cohort holds adults on their first ICU stay with at least 24 hours in the ICU (section 3). The card checks none of these: it gives a risk for a child (the example), for a readmission, and for a patient who left the ICU before hour 24, from whatever observations fall in the 24 hours ([docs/13](13-known-gaps.md#decision-support-doc)).
+- **The model file holds more than the guarantee the card states.** DP-SGD's guarantee covers the weights. The file also holds the network's normalisation means and SDs, which aren't DP: exact fractions that give the network's numbers of training patients, of men and of patients missing each measurement (the example), and a measurement that only one training patient had would give that patient's own values. The suite's ledger records the normalisation as a release without DP (section 8), but anyone with the file, such as every EHR team that runs the service, can read them without it ([docs/13](13-known-gaps.md#privacy-doc)).
+- **Every hospital gets the network's intercept.** E13 asks what a hospital's own intercept repairs ([docs/21](21-calibration-study.md)), but `harmonifl.fl.local_intercepts` keeps it inside the hospital, the suite sets it aside before saving a model, and the file has room for one model. So the card can't use the repair E13 studies ([docs/13](13-known-gaps.md#decision-support-doc)).
+- **It isn't validated.** The model was trained on synthetic data and the thresholds are illustrative, as the card says. A risk of death is rarely what a clinician acts on ([docs/11](11-cds-hooks.md#known-gaps), #20).
