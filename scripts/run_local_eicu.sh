@@ -9,14 +9,22 @@
 #   - the only file meant to leave your machine is <out>/shareable_summary.md.
 # Run it again after a failure: steps that already finished are skipped (docs/12).
 set -euo pipefail
+umask 077
+SEEDS="${SEEDS:-5}"
+case "$SEEDS" in
+  1|5) ;;
+  *) echo "SEEDS must be 1 or 5" >&2; exit 2 ;;
+esac
 
 EICU_DIR="${1:?usage: run_local_eicu.sh /path/to/eicu-crd/2.0 [private_out_dir]}"
 OUT="${2:-$HOME/harmonifl_private/eicu}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
-case "$(cd "$(dirname "$OUT")" 2>/dev/null && pwd || echo "$OUT")/" in
-  "$REPO"/*) echo "Refusing: '$OUT' is inside the repository. Use a private folder outside it." >&2; exit 1 ;;
-esac
+OUT="$(python -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$OUT")"
+if [[ "$OUT" == "$REPO" || "$OUT" == "$REPO/"* ]]; then
+  echo "Refusing output inside the repository." >&2
+  exit 1
+fi
 case "$OUT" in
   "$HOME/Desktop"*|"$HOME/Documents"*|*"Mobile Documents"*|*Dropbox*|*"Google Drive"*|*OneDrive*)
     echo "Refusing: '$OUT' may be cloud-synced. Use e.g. \$HOME/harmonifl_private/eicu" >&2; exit 1 ;;
@@ -67,10 +75,10 @@ step 1-crosssite harmonifl crosssite-check --eicu-dir "$EICU_DIR"
 ran=""
 echo "== 2/5 eICU -> per-hospital OMOP (staging takes a while: vitalPeriodic is large)"
 step 2-harmonize harmonifl harmonize-eicu --eicu-dir "$EICU_DIR" --out "$OUT" --min-stays 500
-echo "== 3/5 E13, the core study: what patient-level DP costs each hospital, and what it can repair on site; 5 seeds"
-step 3-calibration harmonifl calibration --out "$OUT" --seeds 5
-echo "== 4/5 experiments E1-E7, E9-E12 + audits, 5 seeds"
-step 4-suite suite --out "$OUT" --seeds 5 --no-faults
+echo "== 3/5 E13, the core study: what patient-level DP costs each hospital, and what it can repair on site; $SEEDS seed(s)"
+step 3-calibration harmonifl calibration --out "$OUT" --seeds "$SEEDS"
+echo "== 4/5 experiments E1-E7, E9-E12, $SEEDS seed(s)"
+step 4-suite suite --out "$OUT" --seeds "$SEEDS" --no-faults --no-audits
 echo "== 5/5 shareable summary"
 step 5-share harmonifl share --run "$OUT"
 echo
