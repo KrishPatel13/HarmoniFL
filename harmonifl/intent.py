@@ -11,17 +11,78 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 from .policy import Policy, PolicyRefusal
 from .query import CountQuery
 
+# Match one concept at a time. A long, similar example for three dimensions
+# must not displace a two-dimensional request, and word order does not matter.
 EXAMPLES = {
-    (): ["how many patients are in the icu cohort", "total number of patients", "count ICU patients"],
-    ("age_band",): ["count patients by age group", "how many patients by age band"],
-    ("sex",): ["count patients by sex", "number of patients by sex"],
-    ("died",): ["count patients by survival status", "how many patients by mortality outcome"],
-    ("age_band", "sex"): ["patient count by age and sex", "count patients by sex and age group"],
+    "age_band": ["age", "age group", "age band"],
+    "sex": ["sex", "recorded sex"],
+    "died": ["mortality", "mortality outcome", "survival status", "survival"],
 }
-PHRASES = [(q, dims) for dims, questions in EXAMPLES.items() for q in questions]
+PHRASES = [(q, dim) for dim, questions in EXAMPLES.items() for q in questions]
 VECTORS = TfidfVectorizer(ngram_range=(1, 2))
 INDEX = VECTORS.fit_transform(q for q, _ in PHRASES)
-GROUPS = {"age_band": r"\bage\b", "sex": r"\bsex\b", "died": r"\b(mortality|survival)\b"}
+
+
+def _match(phrase):
+    scores = (INDEX @ VECTORS.transform([phrase]).T).toarray().ravel()
+    idx = int(scores.argmax())
+    return PHRASES[idx][1] if scores[idx] >= 0.45 else None
+
+
+# A positive grammar constrains the statistical matcher. No unrecognised filter
+# is removed to make the rest of a request fit an example.
+COUNT = re.compile(
+    r"(?:(?:how many|count|(?:total )?number of|total) (?:icu )?patients"
+    r"(?: (?:are )?in the (?:icu )?cohort)?|(?:icu )?patient count)(?: by (.+))?"
+)
+AGE = re.compile(r"(?:(\d{1,3})(?: or (\d{1,3}))?[- ]year )?age(?: groups?| bands?)?")
+CATEGORIES = {"sex": "sex", "mortality": "died", "mortality outcome": "died",
+              "survival": "died", "survival status": "died"}
+ORDER = ("age_band", "sex", "died")
+
+
+def _requirements(text):
+    match = COUNT.fullmatch(text)
+    if not match:
+        return None
+    group = match[1]
+    if not group:
+        return (), ()
+    dims, widths = set(), ()
+    for part in group.split(" and "):
+        age = AGE.fullmatch(part)
+        if age or part == "exact age":
+            dim = "age_band"
+            widths = (1,) if not age else tuple(int(w) for w in age.groups() if w)
+            if any(not 1 <= w <= 120 for w in widths):
+                return None
+            part = "age group"
+        else:
+            dim = CATEGORIES.get(part)
+        if dim is None or dim in dims or _match(part) != dim:
+            return None
+        dims.add(dim)
+    return tuple(d for d in ORDER if d in dims), widths
+
+
+def _preview(query, widths):
+    dims = query["group_by"]
+    labels = {"age_band": "age", "sex": "recorded sex (male versus female or unknown)",
+              "died": "hospital discharge outcome"}
+    if not dims:
+        why = "A single total answers this question. No patient attributes are needed."
+    else:
+        why = "Group only by " + " and ".join(labels[d] for d in dims) + "."
+    if "age_band" in dims:
+        width = query["age_band_years"]
+        if widths:
+            why += f" The widest acceptable age band is {width} year" + ("." if width == 1 else "s.")
+        else:
+            why += f" No width was specified. Confirm the proposed {width}-year bands."
+    return {"decision": "preview", "query": query, "requires_confirmation": True,
+            "reason": why + " Confirm the first-stay cohort and eligible sites before running.",
+            "omitted_dimensions": [d for d in ORDER if d not in dims],
+            "requested_widths": list(widths)}
 
 
 def suggest(question: str, policy: Policy, *, epsilon=0.1, spent=0.0):
@@ -32,23 +93,22 @@ def suggest(question: str, policy: Policy, *, epsilon=0.1, spent=0.0):
         CountBudget(policy, spent).spend(epsilon)
     except PolicyRefusal as exc:
         return {"decision": "refuse", "reason": exc.rule}
-    text = question.lower().strip().rstrip("?.")
-    # A diagnosis, interval or restriction cannot be silently dropped.
-    allowed = set(VECTORS.get_feature_names_out()) | {"the", "a", "of", "icu", "in", "and", "are", "how"}
-    words = re.findall(r"[a-z]+", text)
-    if (not re.fullmatch(r"[a-z ]+", text) or set(words) - allowed or
-            not re.search(r"\b(how many|count|number|total)\b", text)):
+    text = " ".join(question.lower().strip().rstrip("?.").split())
+    parsed = _requirements(text)
+    if parsed is None:
         return {"decision": "clarify", "reason": "Confirm the cohort, filters and count requested."}
-    scores = (INDEX @ VECTORS.transform([text]).T).toarray().ravel()
-    idx = int(scores.argmax())
-    dims = PHRASES[idx][1]
-    explicit = tuple(k for k, pattern in GROUPS.items() if re.search(pattern, text))
-    if (scores[idx] < 0.45 or dims != explicit or ("by" in words) != bool(dims)
-            or not {"patients", "patient"}.intersection(words)):
-        return {"decision": "clarify", "reason": "Which groups, if any, should the count distinguish?"}
-    q = CountQuery(group_by=dims, age_band_years=policy.min_age_band_years, epsilon=epsilon)
-    return {"decision": "preview", "query": q.to_dict(), "requires_confirmation": True,
-            "reason": "Only the requested grouping is included. Confirm the site age width and first-stay cohort."}
+    dims, widths = parsed
+    minimum = policy.min_age_band_years
+    width = min(minimum, 120)
+    if "age_band" in dims:
+        # The coarsest expressly accepted width preserves the requested resolution.
+        # Without one, propose a decade or the site's wider minimum for confirmation.
+        width = max(widths) if widths else max(10, minimum)
+        if width < minimum or width > 120:
+            return {"decision": "clarify", "reason": "The requested bands conflict with site policy. "
+                    f"Confirm an allowed grouping (minimum {minimum} years) or request a total."}
+    q = CountQuery(group_by=dims, age_band_years=width, epsilon=epsilon)
+    return _preview(q.to_dict(), widths)
 
 
 def network_preview(question, network, epsilon=0.1, ledger_path=None):
@@ -74,14 +134,12 @@ def network_preview(question, network, epsilon=0.1, ledger_path=None):
         if decision["decision"] == "refuse":
             refused[hospital] = decision["reason"]
         else:
-            plans.append(decision["query"])
+            plans.append(decision)
     scope = {"eligible_sites": len(plans), "refusals": refused,
              "budget_source": "existing ledger" if ledger else "no prior ledger found"}
     if not plans:
         return {"decision": "refuse", **scope}
-    query = plans[0].copy()
+    query = plans[0]["query"].copy()
     if "age_band" in query["group_by"]:
-        query["age_band_years"] = max(plan["age_band_years"] for plan in plans)
-    return {"decision": "preview", "requires_confirmation": True, "query": query, **scope,
-            "reason": "Confirm grouping, eligible sites and the first-stay cohort. "
-                      "The query will check policy and budget again before release."}
+        query["age_band_years"] = max(plan["query"]["age_band_years"] for plan in plans)
+    return {**_preview(query, plans[0]["requested_widths"]), **scope}
