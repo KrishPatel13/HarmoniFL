@@ -72,7 +72,7 @@ def fit(parts, rounds):
 
 
 def compare(frames, ledger, epsilon=1., rounds=20, seed=0):
-    """Compare on one fixed synthetic evaluation split. Count upload payload only."""
+    """Compare on one fixed synthetic evaluation split. Count encoded training payloads in both directions."""
     train = {k: v[v.person_id % 5 != 0] for k, v in frames.items()}
     if not train or rounds < 1 or any(v.empty for v in train.values()):
         raise ValueError("Require training rows at every site and positive rounds")
@@ -89,10 +89,15 @@ def compare(frames, ledger, epsilon=1., rounds=20, seed=0):
             parts = [encode(v).astype(np.uint8) for v in train.values()]
         w = fit(parts if method == "federated" else [np.vstack(parts)], rounds)
         payload = rounds * len(parts) * w.nbytes if method == "federated" else sum(p.nbytes for p in parts)
-        result.append(dict(experiment=method, seed=seed, auroc=float(roc_auc_score(y, x @ w)),
+        # One broadcast of the current weights per site per round. Count each recipient.
+        down = rounds * len(parts) * w.nbytes if method == "federated" else 0
+        logits = x @ w
+        result.append(dict(experiment=method, seed=seed, auroc=float(roc_auc_score(y, logits)),
+                           accuracy=float(np.mean((logits >= 0) == y)), bytes_down=down,
+                           bytes_total=payload + down,
                            bytes_up=payload, seconds=time.perf_counter() - start,
                            epsilon_max=epsilon if method == "synthetic" else None))
-        ledger.append("benchmark", method=method, synthetic_fixture=True, bytes_up=payload)
+        ledger.append("benchmark", method=method, synthetic_fixture=True, bytes_up=payload, bytes_down=down)
     return result
 
 
