@@ -29,6 +29,9 @@ from .policy import CountBudget, Policy, PolicyRefusal
 from .vocab import STANDARD
 
 GROUPABLE = ("age_band", "sex", "died")
+# A hospital sees only its own patients, so no answer can say who was also counted elsewhere.
+OVERLAP_WARNING = ("Combined counts are not distinct patients: someone treated at several hospitals "
+                   "is counted at each of them.")
 
 
 @dataclass
@@ -162,6 +165,9 @@ def federated_counts(dbs: dict[str, str], q: CountQuery, policies: dict[str, Pol
 
     Cells are added only where hospitals used the same age-band width; hospitals that had to
     answer more coarsely are reported separately rather than forced onto a finer grid.
+
+    A patient treated at several hospitals is counted at each of them. When more than one hospital
+    answers, `overlap_warning` says that the combined cells are not distinct patients.
     """
     answers, refusals = {}, []
     for hid, db in sorted(dbs.items()):
@@ -187,4 +193,4 @@ def federated_counts(dbs: dict[str, str], q: CountQuery, policies: dict[str, Pol
                                                      for k, v in sorted(t.items(), key=lambda kv: str(kv[0]))]
                 for w, t in by_width.items()}
     return {"query": q.to_dict(), "per_hospital": answers, "combined_by_age_band_width": combined,
-            "refusals": refusals}
+            "overlap_warning": OVERLAP_WARNING if len(answers) > 1 else None, "refusals": refusals}

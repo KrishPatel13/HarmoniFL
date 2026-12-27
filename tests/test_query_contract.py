@@ -57,5 +57,6 @@ def test_cli_returns_decisions_and_separate_grids(network, tmp_path, capsys):
     assert out["query"]["cohort"]["min_icu_hours"] == 36
     assert out["query"]["cohort"]["min_age"] == 45
     assert set(out["combined_by_age_band_width"]) == {"10y", "20y"}
+    assert "not distinct patients" in out["overlap_warning"]
     assert all("cells" not in v and v["dimensions"]["age_band"]["reason"] for v in out["per_hospital"].values())
     assert Ledger(tmp_path / "ledger.jsonl").verify()

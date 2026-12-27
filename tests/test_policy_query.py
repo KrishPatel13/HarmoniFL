@@ -118,6 +118,22 @@ def test_query_widens_age_bands_to_policy_and_suppresses_small_cells(network, tm
     assert {c["sex"] for c in out["combined_by_age_band_width"]["no_age_band"]} <= {"male", "female_or_unknown"}
 
 
+def test_combined_counts_warn_that_shared_patients_are_counted_twice(network, tmp_path, monkeypatch):
+    monkeypatch.setattr(query, "discrete_laplace", lambda *_: 0)  # exact counts, so the totals can be compared
+    dbs = {h: network[0].db_path for h in ("1", "2")}  # two hospitals that treated the same patients
+
+    def ask(second_takes_part):
+        pols = {h: Policy(hospital_id=h, min_cell=1, participate=h == "1" or second_takes_part) for h in dbs}
+        out = query.federated_counts(dbs, query.CountQuery(group_by=()), pols,
+                                     {h: CountBudget(p) for h, p in pols.items()},
+                                     Ledger(tmp_path / f"{second_takes_part}.jsonl"))
+        return out["combined_by_age_band_width"]["no_age_band"][0]["count"], out["overlap_warning"]
+
+    (alone, no_warning), (both, warning) = ask(False), ask(True)
+    assert both == 2 * alone > 0
+    assert no_warning is None and "not distinct patients" in warning
+
+
 def test_query_noise_is_fresh_for_every_answer(network, tmp_path):
     dbs = {str(i.hospital_id): i.db_path for i in network}
     pols = {h: Policy(hospital_id=h, min_cell=1) for h in dbs}
