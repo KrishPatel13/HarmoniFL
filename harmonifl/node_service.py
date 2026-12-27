@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import pathlib
 import secrets
+import threading
 from dataclasses import asdict
 from types import SimpleNamespace
 
@@ -58,6 +59,7 @@ class HospitalNode:
     """Everything one hospital does, independent of HTTP (so it can be tested directly)."""
 
     def __init__(self, info: NodeInfo, policy: Policy | None = None, ledger_path: str | pathlib.Path | None = None):
+        self._count_lock = threading.Lock()
         self.info = info
         self.policy = policy or Policy(hospital_id=str(info.hospital_id))
         self.vocab = Vocabulary()
@@ -114,16 +116,19 @@ class HospitalNode:
         return out
 
     def count(self, q: dict) -> dict:
-        cq = query.CountQuery(group_by=tuple(q.get("group_by", ())), age_band_years=q.get("age_band_years", 10),
-                              epsilon=q.get("epsilon", 0.1))
-        con = duckdb.connect(self.info.db_path, read_only=True)
-        try:  # fresh randomness: a caller who chose the seed could subtract the noise
-            out = query.answer(con, cq, self.policy, CountBudget.from_ledger(self.policy, self.ledger, self.id),
-                               secrets.SystemRandom())
-        finally:
-            con.close()
-        self.ledger.append("dp_count", node=self.id, query="stratified_count", spec=cq.to_dict(), epsilon=cq.epsilon,
-                           mechanism="discrete Laplace", sensitivity=1, policy_hash=self.policy.digest)
+        try:
+            cq = query.CountQuery.from_dict(q)
+        except (ValueError, OverflowError):
+            raise HTTPException(422, "Invalid patient count measure, grouping or cohort") from None
+        # One node process owns this ledger. Serialize budget checks through the charge.
+        with self._count_lock:
+            budget = CountBudget.from_ledger(self.policy, self.ledger, self.id)
+            with duckdb.connect(self.info.db_path, read_only=True) as con:
+                out = query.answer(con, cq, self.policy, budget, secrets.SystemRandom())
+            self.ledger.append("dp_count", node=self.id, query="stratified_count", spec=cq.to_dict(),
+                               epsilon=cq.epsilon, mechanism="discrete Laplace", sensitivity=1,
+                               age_band_years=out["age_band_years"], suppressed=out["suppressed_cells"],
+                               policy_hash=self.policy.digest)
         return out
 
     # ---- secure aggregation -------------------------------------------------------------------
@@ -285,7 +290,7 @@ def create_app(node: HospitalNode, token: str | None = None, *, study: str | Non
     def count(body: dict, authorization: str | None = Header(None)):
         auth(authorization)
         try:
-            return node.count(body["query"])
+            return node.count(body.get("query"))
         except PolicyRefusal as e:
             refusal(e)
 

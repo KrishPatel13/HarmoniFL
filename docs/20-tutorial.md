@@ -90,9 +90,18 @@ Run `policy show` on `1.json` again: the hash has changed. Set `"min_cell": 0` i
 harmonifl query --network runs/net/network --group-by age_band,sex --age-band 10 --epsilon 0.1
 ```
 
-Each hospital counts its own patients by sex and by 10-year age band, or its own minimum width if that is wider. It adds discrete Laplace noise (a whole number) to every cell, drops cells that come out below its `min_cell` of 11 and charges ε = 0.1 to its budget. The answer has two parts:
+Each hospital counts its own patients by sex and by 10-year age band, or its own minimum width if that is wider. It adds discrete Laplace noise (a whole number) to every cell, drops cells that come out below its `min_cell` of 11 and charges ε = 0.1 to its budget. The CLI accepts `--measure patient_count`, `--min-age` and `--min-icu-hours`. To request only a total, set `--group-by ""`. Minimum age and length of stay apply to each patient's first ICU stay. Unknown measures, duplicate dimensions and unsupported filters are rejected. In the HTTP API the same definition goes inside `query` at `POST /v1/count`.
 
-- `combined_by_age_band_width`: the cells added over the hospitals that answered at the same width. `10y` holds five hospitals; `20y` holds hospital 1, which widened the bands to its minimum of 20 years. A cell some hospital suppressed is missing that hospital's patients, so the sums are lower bounds.
+```json
+{"query":{"measure":"patient_count","cohort":{"min_age":65,"min_icu_hours":48},"group_by":["age_band","died"],"age_band_years":10,"epsilon":0.1}}
+```
+
+The response includes the following fields.
+
+- `query` records the complete cohort and requested measure. `per_hospital` explains each site's output level, any widening, threshold and number of withheld cells. A width of one requests single-year ages. Coarser bands start at multiples of their width. The final band is open-ended at the first multiple at or above 120. Sex uses the stored male versus female-or-unknown grouping. Outcome uses the recorded in-hospital death flag. The CLI omits individual site cell counts.
+- All sites consider the full, public grid of requested categories, including empty combinations. Noise can therefore produce a released count for an empty group. A suppressed cell is unavailable and must not be interpreted as zero.
+
+- `combined_by_age_band_width`: the cells added over the hospitals that answered at the same width. `10y` holds five hospitals; `20y` holds hospital 1, which widened the bands to its minimum of 20 years. These are partial noisy sums. Noise can move them in either direction and the same patient may occur at multiple hospitals.
 - `refusals`: empty this time.
 
 Run the same command again. Hospital 2 has now spent 0.1 of its 0.15, so it refuses: `"rule": "count_epsilon_budget", "reason": "spent 0.1 + 0.1 > budget 0.15"`. The others answer with new noise, so their counts change. Budgets are read back from the ledger, so a restart doesn't reset them.

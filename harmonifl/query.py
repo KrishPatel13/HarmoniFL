@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 import secrets
 from dataclasses import asdict, dataclass, field
+from itertools import product
 from random import Random
 
 import duckdb
@@ -36,20 +37,49 @@ class CountQuery:
     age_band_years: int = 10
     epsilon: float = 0.1
     cohort: CohortSpec = field(default_factory=CohortSpec)
+    measure: str = "patient_count"
+
+    @classmethod
+    def from_dict(cls, spec: dict) -> "CountQuery":
+        """Decode the same wire format emitted by to_dict, without dropping filters."""
+        if not isinstance(spec, dict):
+            raise ValueError("Expected a count query object")
+        args = dict(spec)
+        cohort = args.pop("cohort", {})
+        if not isinstance(cohort, dict):
+            raise ValueError("Expected cohort filters")
+        args.setdefault("group_by", ())
+        try:
+            return cls(cohort=CohortSpec(**cohort), **args)
+        except TypeError as exc:
+            raise ValueError("Invalid query or cohort fields") from exc
 
     def __post_init__(self):
+        if self.measure != "patient_count":
+            raise ValueError("Only patient_count is supported")
+        if not isinstance(self.cohort, CohortSpec):
+            raise ValueError("Require a cohort definition")
+        for v in (self.cohort.min_age, self.cohort.min_icu_hours):
+            if type(v) is not int or not 0 <= v <= 1_000_000:
+                raise ValueError("Cohort thresholds must be nonnegative integers up to 1000000")
+        if (type(self.cohort.window_hours) is not int or self.cohort.window_hours != 24
+                or self.cohort.drop_implausible is not True):
+            raise ValueError("Only min_age and min_icu_hours are configurable count filters")
+        if not isinstance(self.group_by, (list, tuple)) or not all(isinstance(v, str) for v in self.group_by):
+            raise ValueError("Expected a list of group-by dimensions")
         self.group_by = tuple(self.group_by)
         bad = set(self.group_by) - set(GROUPABLE)
         if bad:
             raise ValueError(f"cannot group by {sorted(bad)}; choose from {list(GROUPABLE)}")
         if len(set(self.group_by)) != len(self.group_by):
             raise ValueError("Duplicate group-by dimension")
-        if type(self.age_band_years) is not int or not math.isfinite(self.epsilon):
+        if (type(self.age_band_years) is not int or type(self.epsilon) not in (int, float)
+                or not math.isfinite(self.epsilon)):
             raise ValueError("Use a finite budget and integer age width")
-        if not self.cohort.first_stay_only:
+        if self.cohort.first_stay_only is not True:
             raise ValueError("Patient counts require the first stay per person")
-        if self.epsilon <= 0 or self.age_band_years < 1:
-            raise ValueError("epsilon must be > 0 and age_band_years >= 1")
+        if self.epsilon <= 0 or not 1 <= self.age_band_years <= 120:
+            raise ValueError("epsilon must be > 0 and 1 <= age_band_years <= 120")
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -58,7 +88,10 @@ class CountQuery:
 
 
 def _cells(con: duckdb.DuckDBPyConnection, q: CountQuery, width: int) -> dict[tuple, int]:
-    cols = {"age_band": f"floor(c.age / {width}) * {width}",
+    # The output domain must be public. Noising only observed cells discloses
+    # which categories are present, including through the suppressed-cell count.
+    top = ((120 + width - 1) // width) * width
+    cols = {"age_band": f"least(floor(c.age / {width}) * {width}, {top})",
             "sex": f"CASE WHEN c.gender_concept_id = {STANDARD['gender_male'][0]} THEN 'male' "
                    "ELSE 'female_or_unknown' END",
             "died": "c.died::INT"}
@@ -69,7 +102,11 @@ def _cells(con: duckdb.DuckDBPyConnection, q: CountQuery, width: int) -> dict[tu
     if by:
         sql += f" GROUP BY {by} ORDER BY {by}"
     rows = con.execute(sql).fetchall()
-    return {tuple(r[:-1]): int(r[-1]) for r in rows}
+    observed = {tuple(r[:-1]): int(r[-1]) for r in rows}
+    start = min(top, q.cohort.min_age // width * width)
+    domains = {"age_band": range(start, top + 1, width),
+               "sex": ("male", "female_or_unknown"), "died": (0, 1)}
+    return {key: observed.get(key, 0) for key in product(*(domains[g] for g in q.group_by))}
 
 
 def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget: CountBudget,
@@ -77,6 +114,7 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
     """One hospital's answer. Raises PolicyRefusal if the policy forbids it or the budget is spent."""
     if budget.policy != policy:
         raise ValueError("Budget does not match hospital policy")
+    q = CountQuery.from_dict(q.to_dict())  # validate even if the caller modified a query
     budget.spend(q.epsilon)  # checks participation, 'counts' output and the remaining budget
     width = max(q.age_band_years, policy.min_age_band_years) if "age_band" in q.group_by else None
     reason = None
@@ -90,18 +128,28 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
         label = dict(zip(q.group_by, key))
         if "age_band" in label:
             lo = int(label["age_band"])
-            label["age_band"] = f"{lo}-{lo + width - 1}"
+            label["age_band"] = (f"{lo}+" if lo >= 120 else str(lo) if width == 1
+                                 else f"{lo}-{lo + width - 1}")
         if noisy < policy.min_cell:
             suppressed += 1
             continue
         cells.append({**label, "count": noisy})
+    dimensions = {}
+    for key in q.group_by:
+        detail, why = "category", "requested category"
+        if key == "age_band":
+            detail, why = ("exact_year" if width == 1 else "band"), reason
+        elif key == "sex":
+            why = "male versus female or unknown"
+        dimensions[key] = {"level": detail if cells else "suppressed", "reason": why}
     if not cells:
-        reason = "no cells released under the suppression threshold"
+        reason = "no noisy cell reached the hospital minimum"
     elif not q.group_by:
         reason = "a total answers the request"
     level = "suppressed" if not cells else ("total" if not q.group_by else "stratified")
     return {"hospital": policy.hospital_id, "age_band_years": width, "level_reason": reason or "as requested",
-            "output_level": level,
+            "output_level": level, "dimensions": dimensions, "measure": q.measure,
+            "suppression_rule": "withhold each noisy count below min_cell",
             "cells": cells, "suppressed_cells": suppressed, "epsilon": q.epsilon, "min_cell": policy.min_cell}
 
 

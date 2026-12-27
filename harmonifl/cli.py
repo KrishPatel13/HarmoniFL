@@ -76,6 +76,9 @@ def main(argv: list[str] | None = None) -> None:
     preview.add_argument("--epsilon", type=float, default=0.1)
     qy = sub.add_parser("query", help="federated stratified count, answered within each hospital's policy")
     qy.add_argument("--network", required=True)
+    qy.add_argument("--measure", choices=["patient_count"], default="patient_count")
+    qy.add_argument("--min-age", type=int, default=18)
+    qy.add_argument("--min-icu-hours", type=int, default=24)
     qy.add_argument("--group-by", default="age_band,sex", help="comma list of: age_band, sex, died")
     qy.add_argument("--age-band", type=int, default=10, help="requested age-band width in years")
     qy.add_argument("--epsilon", type=float, default=0.1)
@@ -219,10 +222,17 @@ def main(argv: list[str] | None = None) -> None:
         policies = policy.load_policies(net / "policies", ids)
         ledger = Ledger(a.ledger or net.parent / "ledger.jsonl")
         budgets = {h: policy.CountBudget.from_ledger(policies[h], ledger, h) for h in ids}
-        q = query.CountQuery(group_by=tuple(x for x in a.group_by.split(",") if x), age_band_years=a.age_band,
-                             epsilon=a.epsilon)
+        try:
+            q = query.CountQuery.from_dict(dict(group_by=a.group_by.split(",") if a.group_by else [],
+                age_band_years=a.age_band, measure=a.measure, epsilon=a.epsilon,
+                cohort=dict(min_age=a.min_age, min_icu_hours=a.min_icu_hours)))
+        except ValueError as exc:
+            p.error(str(exc))
         out = query.federated_counts({str(i.hospital_id): i.db_path for i in infos}, q, policies, budgets, ledger)
-        print(json.dumps({k: out[k] for k in ("combined_by_age_band_width", "refusals")}, indent=1))
+        # Show the policy decision without adding a second copy of each site's cells.
+        sites = {hid: {k: v for k, v in site.items() if k != "cells"}
+                 for hid, site in out["per_hospital"].items()}
+        print(json.dumps({**out, "per_hospital": sites}, indent=1))
     elif a.cmd == "build-synthetic":
         from .network import build_network
         cfg = synth.SynthConfig(seed=a.seed)
