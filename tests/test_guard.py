@@ -28,7 +28,11 @@ def test_guard_works_as_the_documented_pre_commit_hook(tmp_path):
     git("init", "-q")
     git("config", "user.email", "test@example.org")
     git("config", "user.name", "test")
-    (tmp_path / ".git/hooks/pre-commit").symlink_to("../../check_no_data.py")
+    hook = tmp_path / ".git/hooks/pre-commit"
+    try:
+        hook.symlink_to("../../check_no_data.py")
+    except OSError:  # Windows without the symlink privilege, where Git Bash's `ln -s` makes a copy
+        shutil.copy2(GUARD, hook)
     (tmp_path / "fl.py").write_text("x = 1\n")
     git("add", "fl.py", "check_no_data.py")
     ok = git("commit", "-qm", "code")

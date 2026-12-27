@@ -21,15 +21,25 @@ EICU_DIR="${1:?usage: run_local_eicu.sh /path/to/eicu-crd/2.0 [private_out_dir]}
 OUT="${2:-$HOME/harmonifl_private/eicu}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 
-OUT="$(python -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve())' "$OUT")"
+# Python resolves all three paths: in Git Bash on Windows, $REPO and $HOME start with /c/ but a resolved path with
+# C:/, so comparing them in bash would never match.
+{ read -r OUT; read -r REPO; read -r USER_HOME; } < <(python -c '
+from pathlib import Path
+import sys
+sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+for p in sys.argv[1:]:
+    print(Path(p).resolve().as_posix())' "$OUT" "$REPO" "$HOME") || true
+[ -n "$OUT" ] && [ -n "$REPO" ] && [ -n "${USER_HOME:-}" ] || { echo "Cannot resolve the output folder." >&2; exit 1; }
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) shopt -s nocasematch ;; esac  # Windows paths ignore case
 if [[ "$OUT" == "$REPO" || "$OUT" == "$REPO/"* ]]; then
   echo "Refusing output inside the repository." >&2
   exit 1
 fi
 case "$OUT" in
-  "$HOME/Desktop"*|"$HOME/Documents"*|*"Mobile Documents"*|*Dropbox*|*"Google Drive"*|*OneDrive*)
+  "$USER_HOME/Desktop"*|"$USER_HOME/Documents"*|*"Mobile Documents"*|*Dropbox*|*"Google Drive"*|*OneDrive*)
     echo "Refusing: '$OUT' may be cloud-synced. Use e.g. \$HOME/harmonifl_private/eicu" >&2; exit 1 ;;
 esac
+shopt -u nocasematch
 for f in hospital patient lab vitalPeriodic vitalAperiodic; do
   [ -f "$EICU_DIR/$f.csv.gz" ] || { echo "Missing $EICU_DIR/$f.csv.gz" >&2; exit 1; }
 done

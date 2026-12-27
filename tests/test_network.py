@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import random
 import re
@@ -293,7 +294,8 @@ def test_nodes_over_mutual_tls_answer_only_the_coordinator(network, frames, tmp_
     the nodes drop every caller that lacks the coordinator's certificate."""
     hospitals, net_dir, pk = network[:3], pathlib.Path(network[0].db_path).parents[1], tmp_path / "pki"
     cli.main(["pki", "init", "--network", str(net_dir), "--out", str(pk)])
-    assert all(k.stat().st_mode & 0o077 == 0 for k in pk.glob("*.key"))  # private keys: owner only
+    if os.name == "posix":  # Windows has no mode bits; there the folder's permissions apply
+        assert all(k.stat().st_mode & 0o077 == 0 for k in pk.glob("*.key"))  # private keys: owner only
     with pytest.raises(SystemExit):  # half the TLS flags must not mean plain HTTP
         cli.main(["node", "serve", "--network", str(net_dir), "--hospital", "1", "--tls-cert", str(pk / "x.pem")])
     procs, entries = [], []
@@ -417,7 +419,9 @@ def test_each_hospital_can_keep_its_own_key_and_send_only_a_signing_request(netw
     for stem, home in ((name, "at-a"), ("coordinator", "at-coordinator")):
         cert = x509.load_pem_x509_certificate((pk / f"{stem}.pem").read_bytes())
         key = serialization.load_pem_private_key((tmp_path / home / f"{stem}.key").read_bytes(), None)
-        assert _public(cert) == _public(key) and (tmp_path / home / f"{stem}.key").stat().st_mode & 0o077 == 0
+        assert _public(cert) == _public(key)
+        if os.name == "posix":
+            assert (tmp_path / home / f"{stem}.key").stat().st_mode & 0o077 == 0
 
     port = _free_port()
     proc = subprocess.Popen(
