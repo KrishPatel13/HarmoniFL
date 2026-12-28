@@ -103,7 +103,7 @@ def test_query_widens_age_bands_to_policy_and_suppresses_small_cells(network, tm
     ans = query.answer(con, q, pol, CountBudget(pol), random.Random(0))
     assert ans["age_band_years"] == 20 and "widened" in ans["level_reason"]
     assert all(c["count"] >= 11 for c in ans["cells"])
-    assert all(int(c["age_band"].split("-")[1]) - int(c["age_band"].split("-")[0]) == 19 for c in ans["cells"])
+    assert {c["age_band"] for c in ans["cells"]} <= {"0-19", "20-39", "40-59", "60-79", "80+"}
     true_total = con.execute("SELECT count(*) FROM person").fetchone()[0]
     assert sum(c["count"] for c in ans["cells"]) <= true_total + 50
     con.close()
@@ -116,6 +116,11 @@ def test_query_widens_age_bands_to_policy_and_suppresses_small_cells(network, tm
                                  Ledger(tmp_path / "q.jsonl"))
     assert len(out["refusals"]) == 1 and out["refusals"][0]["rule"] == "allowed_outputs"
     assert {c["sex"] for c in out["combined_by_age_band_width"]["no_age_band"]} <= {"male", "female_or_unknown"}
+    assert out["detail_warning"] is None and not any(a["too_detailed"] for a in out["per_hospital"].values())
+    fine = query.CountQuery(group_by=("age_band", "sex", "died"), age_band_years=5)  # 36 cells or more each
+    out = query.federated_counts(dbs, fine, pols, budgets, Ledger(tmp_path / "q.jsonl"))
+    assert "too detailed to add up" in out["detail_warning"]
+    assert all(a["too_detailed"] for a in out["per_hospital"].values())
 
 
 def test_combined_counts_warn_that_shared_patients_are_counted_twice(network, tmp_path, monkeypatch):

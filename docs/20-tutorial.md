@@ -98,11 +98,12 @@ Each hospital counts its own patients by sex and by 10-year age band, or its own
 
 The response includes the following fields.
 
-- `query` records the complete cohort and requested measure. `per_hospital` explains each site's output level, any widening, threshold and number of withheld cells. A width of one requests single-year ages. Coarser bands start at multiples of their width. The final band is open-ended at the first multiple at or above 120. Sex uses the stored male versus female-or-unknown grouping. Outcome uses the recorded in-hospital death flag. The CLI omits individual site cell counts.
+- `query` records the complete cohort and requested measure. `per_hospital` explains each site's output level, any widening, threshold and number of withheld cells. A width of one requests single-year ages. Coarser bands start at multiples of their width. The final band is open-ended and starts at the last multiple up to 90, because eICU records every age over 89 as 90. Sex uses the stored male versus female-or-unknown grouping. Outcome uses the recorded in-hospital death flag. The CLI omits individual site cell counts.
 - All sites consider the full, public grid of requested categories, including empty combinations. Noise can therefore produce a released count for an empty group. A suppressed cell is unavailable and must not be interpreted as zero.
 
 - `combined_by_age_band_width`: the cells added over the hospitals that answered at the same width. `10y` holds five hospitals; `20y` holds hospital 1, which widened the bands to its minimum of 20 years. These are partial noisy sums, and noise can move them in either direction.
 - `overlap_warning`: the combined counts are not distinct patients, because someone treated at several hospitals is counted at each of them. It is `null` when only one hospital answers. The hospitals in this tutorial share no patients, so here the warning is only a reminder.
+- `detail_warning`: this table splits about 200 patients per hospital into 18 cells (10 at hospital 1). That is too many to add up: empty cells can show noise and small groups are hidden, so totals can be far off ([results](results/count-detail.md)). With `--group-by sex` the warning goes away. `too_detailed` in `per_hospital` gives the same verdict for each hospital.
 - `refusals`: empty this time.
 
 Run the same command again. Hospital 2 has now spent 0.1 of its 0.15, so it refuses: `"rule": "count_epsilon_budget", "reason": "spent 0.1 + 0.1 > budget 0.15"`. The others answer with new noise, so their counts change. Budgets are read back from the ledger, so a restart doesn't reset them.
