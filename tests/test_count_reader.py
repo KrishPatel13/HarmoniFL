@@ -59,6 +59,18 @@ How many patients are not under 40? => from 40
 How many 65-plus patients died? => from 65, died
 How many under-40s died? => age 40, died
 What is the mortality rate of the over-75s? => from 76, died
+% of patients 50 and up? => age 50
+What share of patients over 65? => age 66
+What proportion of patients aged 40 to 64? => age 5
+What share of women over 80 are there? => age 81, sex
+What share of women over 80 died? => from 81, sex, died
+What share of patients over 80 are women? => from 81, sex
+What share of patients who stayed in the ICU for at least 3 days died? => stay 72, died
+What share of patients who spent at least 3 days in the ICU died? => stay 72, died
+What share of patients with an ICU stay of at least 3 days died? => stay 72, died
+What share of patients whose ICU stay lasted at least 3 days died? => stay 72, died
+Of the women who were in the ICU for over one week, what percentage survived? => stay 168, sex, died
+Do more men than women stay in the ICU for at least 3 days? => stay 72, sex
 """
 ASKS = """
 How many diabetic patients died?                    an illness
@@ -90,6 +102,14 @@ How many patients without diabetes died?            an exclusion
 How many of 100 patients died?                      an unexplained number
 How many patients died, and of what?                a cause of death
 How many patients had no surgery?                   a treatment
+What percentage of patients are there?              a share of whom?
+What share of patients stayed in the ICU for at least 3 days?  needs the shorter stays too
+What fraction of women spent at least 3 days in the ICU?  needs the shorter stays too
+How often do women stay in the ICU for at least 3 days?  needs the shorter stays too
+How common is it for women to stay in the ICU for at least 3 days?  needs the shorter stays too
+What proportion of patients who died stayed in the ICU for at least 3 days?  needs the shorter stays too
+What share of patients who stayed in the ICU for at least 3 days?  a share of whom?
+Are men more likely than women to stay in the ICU for at least 3 days?  needs the shorter stays too
 """
 
 

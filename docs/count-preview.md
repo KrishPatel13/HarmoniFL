@@ -27,7 +27,7 @@ harmonifl preview "Count patients who returned within 30 days" --network runs/pr
 Fixed rules in `harmonifl/intent.py` read the question, offline. They know the words for age, sex, death in hospital and time in the ICU, numbers in digits or words, and limits such as "under 65", "65 or older", "40 to 64" and "at least 3 days". **Every word must be understood.** If any part is left over, such as a diagnosis, a date or "per hospital", the preview asks for clarification and names the words it didn't know. It never drops a condition to make the rest fit.
 
 - **Where a question splits people, the table gets an edge there.** "Under 43" needs an edge at 43, so the widest band that works is 43 years. "Under 40, 40 to 64, and 65 or older" needs 5-year bands.
-- **A share needs everyone it compares.** "How many patients are 65 or older?" counts only those patients. "What share of patients are 65 or older?" also needs the younger ones.
+- **A share needs everyone it compares.** "How many patients are 65 or older?" counts only those patients. "What share of patients are 65 or older?" also needs the younger ones. "What share of patients stayed in the ICU for at least 3 days?" is sent back, because one table can't hold both the long stays and all stays.
 - **Time in hospital is not time in the ICU.** The data has only the second, so a question about the first is sent back. The same holds for deaths in the ICU, because the data records deaths in hospital.
 
 The proposed plan lists the dimensions it omits. The recorded sex grouping combines female and unknown values.

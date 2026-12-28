@@ -40,9 +40,12 @@ COUNTING = (r"how many|\b(?:number|counts?|tally|total|amount|rates?|proportion|
             r"ratio|split|breakdown|distribution|compare|likely|often|common|by|per|more|most)\b")
 COMPARING = r"\b(?:than|compared?|vs|versus|likely|often|common|most|ratio|differences?)\b"
 SHARE = rf"\b(?:proportion|percent(?:age)?|share|fraction)\b|{COMPARING}"
-# "the share of patients over 80 who died" is a share of the older patients only
-SHARE_WITHIN = (rf"\bof (?:(?:the|all|male|female|(?:in the )?{ICU}|patients|people|men|women|adults|aged|ages?|"
-                r"who are|who were) )*(?:at least|over|above|older than|more than|from|not? younger than|\d)")
+PART = r"\b(?:proportion|percent(?:age)?|share|fraction|likely|often|common)\b"
+# "the share of patients over 80 who died" is a share of the older patients only. An x is a word nobody knows.
+OF_SOME = (rf"\bof (?:(?:the|all|male|female|(?:in the )?{ICU}|patients|people|men|women|adults|aged|ages?|"
+           r"who are|who were|x) )*")
+OF_OLDER = OF_SOME + r"(?:at least|over|above|older than|more than|from|not? younger than|\d)"
+OF_LONG_STAYS = OF_SOME + r"(?:who (?:stayed|spent|were in)|with|whose)\b"
 UNFINISHED = r"\b(?:and|or|by|per|with|of|than|between|for|what)$"  # "and of what?" asks for a cause
 # These words don't change which counts are needed.
 FILLER = set("""a an the of in on to for as with and or is are was were be been have has had do does did there that who
@@ -89,6 +92,12 @@ def normalise(question: str) -> str:
         else:
             out.append(str({**ONES, **TEENS, **TENS, **SHORT}.get(word, word)))
     return " ".join(out)
+
+
+def _share_within(some, text):
+    """Whether a share is of `some` patients, and the rest of the text says which of them count, such as "who died"."""
+    rest, found = re.subn(some, " ", text)
+    return bool(found and re.search(rf"{SEX}|{DEATH}|\bx\b", rest))
 
 
 def read(question: str) -> Reading | None:
@@ -154,8 +163,8 @@ def parse(question: str) -> Parsed:
     unknown = tuple(word for word in dict.fromkeys(re.findall(r"[a-z0-9+]+", text)) if word not in FILLER)
     limits = frozenset(limits)  # "men over 65 and women over 65" has one limit, not two
     # One lower limit picks out patients. Next to other groups, or for a share of everyone, it divides them.
-    plain = re.sub(rf"\b(?:{'|'.join(map(re.escape, unknown)) or '$^'})\b", "patients", whole)  # "of the folks over 80"
-    divides = len(limits) > 1 or bool(limits and re.search(SHARE, text) and not re.search(SHARE_WITHIN, plain))
+    plain = re.sub(rf"\b(?:{'|'.join(map(re.escape, unknown)) or '$^'})\b", "x", whole)  # "of the folks over 80"
+    divides = len(limits) > 1 or bool(limits and re.search(SHARE, text) and not _share_within(OF_OLDER, plain))
     asked = Parsed(None, unknown, limits, frozenset(splits | {"age_band"} if ages or widths else splits), divides)
     if unclear or unknown or re.search(r"\bby\b[ |]*\bor\b", text) or max(len(hours), len(widths), ages) > 1:
         return asked
@@ -173,6 +182,9 @@ def parse(question: str) -> Parsed:
         splits.add("age_band")
     if re.search(COMPARING, text) and not splits - {"died"}:
         return asked  # compares, but not two groups the data can tell apart
+    # A share needs everyone it is a share of. One number can't show that, and neither can a table of long stays only.
+    if re.search(PART, text) and (not splits or hours and not _share_within(OF_LONG_STAYS, whole)):
+        return asked
     return replace(asked, reading=Reading(
         tuple(d for d in ORDER if d in splits), tuple(widths), max(lows, default=CohortSpec.min_age),
         hours[0] if hours else CohortSpec.min_icu_hours))

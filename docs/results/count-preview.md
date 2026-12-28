@@ -79,7 +79,7 @@ The first number in a cell counts the questions that got their answer, with the 
 
 - **Missing conditions (2):** both read "recovered fully" as "survived".
 - **Hospital staff (3):** all are about patients who are in hospital now, which our data doesn't record. In two of them the model dropped that condition, as in "How many current patients are there?" The rules gave the third one themselves: "How many patients are there in their 40s?" had already lost the word "current" when it was reworded for the dataset.
-- **New questions (1):** the rules read "% of patients 50 and up?" as a count of those patients, without the others to compare with.
+- **New questions (1):** the rules read "% of patients 50 and up?" as a count of those patients, without the others to compare with. We fixed this after the scoring, so the scores above still include it. On all eight lists, the fix changes no other answer.
 
 So the rules stay the default, and a researcher who turns the rewording on has to check the new wording.
 
@@ -88,7 +88,7 @@ So the rules stay the default, and a researcher who turns the rewording on has t
 What stops a wrong table:
 
 - **Time.** The model never sees a question that mentions a length of time or a hospital stay. This and the rule about deaths in the ICU kept 321 of the 501 staff questions away from it.
-- **Changed limits and groups.** Code compares both wordings and sends the question back if a number, an age limit or a group changed. `tests/test_reworder.py` tries this on 38,416 pairs of questions, as if the model had swapped one for the other. The code accepts no pair in which the answer is lost.
+- **Changed limits and groups.** Code compares both wordings and sends the question back if a number, an age limit or a group changed. `tests/test_reworder.py` tries this on 38,025 pairs of questions, as if the model had swapped one for the other. The code accepts no pair in which the answer is lost.
 - **Dropped or swapped conditions.** The model sometimes turned "How many soldiers over 60 died?" into "How many patients over 60 died?" So the model also has to say what kind of words the unknown ones are, and anything other than patients, sex, death, age or counting goes back to the researcher. This is the weakest check. It stopped 6 of 7 wrong rewordings on the building list, 4 of 6 on the unseen one, and neither of the two from hospital staff.
 
 **The model could not judge its own rewording.** On the practice list we asked it whether both versions count the same patients. It approved 7 of 9 wrong ones. A yes or no about the unknown words was too strict: it blocked 26 of 68 good rewordings, such as those for "folks" and "ladies". Naming the kind of word blocked 3 of 68.
