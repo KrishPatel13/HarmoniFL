@@ -23,3 +23,7 @@ This project was developed with substantial help from a generative AI assistant 
 ## Course integration and issue follow-ups · December 2026
 
 OpenAI Codex assisted with the fork's synthetic experiments, implementation, tests, issue-specific branches, integration with dev and the local recalibration analysis. It also prepared the status index, proposal materials, presentation and results narrative. The combined branch was tested on CPU using code and synthetic fixtures. No credentialed patient records were accessed. The team must review the code and citations, verify course requirements and identify actual contributions before submission. The individual assessments remain the students' own work.
+
+## Count tools and their test questions · December 2026
+
+Claude wrote the code, tests and documentation in pull requests #79 to #85, and ran the comparison of the count preview with local language models. It also wrote four of the question lists in [docs/questions](docs/questions/README.md) and chose the right answers for the paper titles. One of the four is the list of 60 new test questions. Claude had helped build the preview before it worded them, so questions from people would be stronger evidence. No credentialed patient records were accessed. The team must check the questions, answers and results before relying on them.
