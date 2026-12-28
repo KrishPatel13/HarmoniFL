@@ -2,7 +2,7 @@
 
     python scripts/published_questions.py runs/questions docs/questions
 
-Downloads two public question sets once (about 20 MB) and writes build.txt and test.txt.
+Downloads three public question sets once (about 25 MB) and writes build.txt, test.txt and staff-test.txt.
 docs/questions/README.md explains the sources and the split.
 """
 import argparse
@@ -18,6 +18,7 @@ from collections import defaultdict
 MIMICSQL = "https://raw.githubusercontent.com/wangpinggl/TREQS/1c3bda58b08fce0015ae1c6680cc928b3c2580cf/mimicsql_data/"
 OMOP = ("https://raw.githubusercontent.com/Bayer-Group/text-to-sql-epi-ehr-naacl2024/"
         "2aa613ede11d1bc300b078132789cb1ef29b48c7/dataset/text2sql_epi_dataset_omop.xlsx")
+EHRSQL = "https://raw.githubusercontent.com/glee4810/EHRSQL/01241a3c55bda895561c76923251ea2421d2e892/dataset/ehrsql/"
 SEED, EACH = 792, 15
 COUNT = re.compile(r'SELECT COUNT \( DISTINCT DEMOGRAPHIC\."SUBJECT_ID" \) FROM DEMOGRAPHIC WHERE (.*)')
 CONDITION = re.compile(r'DEMOGRAPHIC\."(\w+)" (<|=) "(\d+|[MF])"')
@@ -78,6 +79,20 @@ def omop_questions(folder):
     return [" ".join(strings[int(cells[ref])].split()) for ref in refs]
 
 
+def needs_more(sql):
+    """Whether an EHRSQL query uses a column other than a patient's number, age, sex or death."""
+    columns = set(re.findall(r"\b[a-z]\w*\.([a-z]\w*)", re.sub(r"'[^']*'", "", sql.lower())))
+    return bool(columns - {"uniquepid", "subject_id", "age", "gender", "hospitaldischargestatus", "dod"})
+
+
+def staff_questions(folder):
+    """The questions in EHRSQL's test part that a person worded, unless they are about one patient or have no query."""
+    rows = [row for database in ("eicu", "mimic_iii")
+            for row in json.loads(fetch(f"{EHRSQL}{database}/test.json", folder).read_text(encoding="utf-8"))]
+    return [" ".join(row["question"].split()) for row in rows if row["para_type"] == "human"
+            and not row["is_impossible"] and "{patient_id}" not in row["q_tag"] and needs_more(row["query"])]
+
+
 def plain(question):
     return re.sub(r"[^a-z0-9]+", " ", question.lower()).strip()
 
@@ -99,7 +114,9 @@ def draw(folder):
     return {"build.txt": [("MIMICSQL, the data can answer", answerable), *build],
             "test.txt": [("MIMICSQL, older wording, the data can answer", older), *test,
                          ("OMOP epidemiology set, needs a diagnosis, drug or procedure",
-                          [(q, "ask") for q in omop_questions(folder)])]}
+                          [(q, "ask") for q in omop_questions(folder)])],
+            "staff-test.txt": [("EHRSQL, needs a diagnosis, a drug, a date, a cost or similar",
+                                [(q, "ask") for q in staff_questions(folder)])]}
 
 
 def main():

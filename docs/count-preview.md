@@ -54,7 +54,7 @@ This needs an NVIDIA GPU with 4 GB of memory, [PyTorch with CUDA](https://pytorc
 - **The question is about deaths in the ICU.** The data records deaths in hospital.
 - **An unknown word is about something else.** The model also has to say what kind of words the unknown ones are, because it sometimes turned "How many soldiers died?" into "How many patients died?" Anything other than patients, sex, death, age or counting goes back to you.
 
-The last check depends on the model, so it can miss a condition. The [results](results/count-preview.md) show how often.
+The last check depends on the model, so it can miss a condition. The [results](results/count-preview.md#rules-then-rewording) show how often.
 
 ## Score it on written questions
 

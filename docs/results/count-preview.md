@@ -1,8 +1,9 @@
 # How well the count preview reads questions
 
-The [count preview](../count-preview.md) turns a question into the least detailed table that answers it, or asks for clarification. We compared three ways to read the question. All of them run offline on a laptop.
+The [count preview](../count-preview.md) turns a question into the least detailed table that answers it, or asks for clarification. We compared four ways to read the question. All of them run offline on a laptop.
 
-- **Fixed rules.** This is what the preview uses. Every word must be known, or it asks.
+- **Fixed rules.** This is what the preview uses by default. Every word must be known, or it asks.
+- **Rules, then rewording.** With `--model`, a language model rewords the questions the rules can't read, and code checks the new wording. We built this last, so it has [its own section](#rules-then-rewording).
 - **A language model alone.** Qwen3 with 1.7 or 4 billion parameters writes the answer itself.
 - **The same model with checks.** The model only copies out the conditions it finds. Code checks that every number is explained, adds a split by sex or outcome if the model missed it, and works out the table.
 
@@ -11,6 +12,7 @@ The [count preview](../count-preview.md) turns a question into the least detaile
 - The rules gave no wrong table on any of the 264 questions. They read 50 of the 57 our data can answer and asked about the other 7.
 - The 4B model alone answered 12 of the 14 unseen questions our data can answer, against 8 for the rules, with no wrong table on that list. All four extra questions use one phrase, such as "death status is 0". On the building list it gave 6 wrong tables.
 - With checks, neither model gave a wrong table, but neither read a question that the rules had missed.
+- Rules, then rewording, reads more ways of asking than the rules, but it isn't as safe. On 581 unseen questions that our data can't answer, it gave 5 wrong tables. The rules gave 1, and the 4B model alone gave 11.
 
 **The tables are small.** The ones the rules propose have 4 cells per hospital on average. The most detailed table the default policy allows has 64.
 
@@ -50,11 +52,43 @@ We ran this list once, after the rules and prompts were committed in `2de729d`.
 - **The checks are too strict and still incomplete.** They need every number explained, so they also stop at "death status is 0". If the model leaves out a condition that has no number in it, they can't tell.
 - **The models depend on their examples.** We tried three versions of the examples on the building list. The 1.7B model alone got 30, 37 or 40 of 43 right. We kept the version with the fewest harmful answers over both models.
 
+A wrong table is worse than a question back, so the preview uses the rules. The 4B model did read more, so we tried a combination next.
+
+## Rules, then rewording
+
+We built this after the comparison above, for the questions the rules can't read. Qwen3 4B puts such a question into words the rules know, and the rules read the new wording. The researcher sees it and has to confirm it. The idea is known: [Shin et al. (2021)](https://aclanthology.org/2021.emnlp-main.608/) had language models put requests into controlled, English-like wording that a program can read. We add checks that send a question back if its meaning may have changed.
+
+| List | The data can answer | Rules | Qwen3 4B, alone | Rules, then rewording |
+|---|---:|---:|---:|---:|
+| Published, for building | 43 of 103 | 42, 0 wrong | 41, 6 wrong | 42, 0 wrong |
+| Published, the unseen list above | 14 of 161 | 8, 0 wrong | 12, 0 wrong | 14, 0 wrong |
+| Practice, for building | 88 of 188 | 7, 0 wrong | 71, 24 wrong | 72, 0 wrong |
+| Missing conditions, for building | 0 of 80 | 0 wrong | 2 wrong | 1 wrong |
+| **Missing conditions, unseen** | 0 of 80 | 0 wrong | 5 wrong | 2 wrong |
+| **From hospital staff, unseen** | 0 of 501 | 1 wrong | 6 wrong | 3 wrong |
+
+The first number in a cell counts the questions that got their answer, with the right or too much detail. The second counts the wrong tables. The [questions page](../questions/README.md) describes the lists.
+
+**Only the last two rows are tests.** We had seen the published lists by then, and an AI assistant wrote the practice and conditions lists while building this. We ran each of the last two lists once, after the code and prompts were committed in `515c385`, and didn't change either afterwards. Both lists hold only questions our data can't answer. So they show how often the preview gives a wrong table, but not how many real questions it answers. That is still unknown.
+
+**Rewording is less safe than the rules alone:**
+
+- **Missing conditions:** 2 wrong tables. Both read "recovered fully" as "survived".
+- **Hospital staff:** 3 wrong tables, all for questions about patients who are in hospital now, which our data doesn't record. In two of them the model dropped that condition, as in "How many current patients are there?" The rules gave the third one themselves: "How many patients are there in their 40s?" had already lost the word "current" when it was reworded for the dataset.
+
+So the rules stay the default, and a researcher who turns the rewording on has to check the new wording.
+
+What stops a wrong table:
+
+- **Time.** The model never sees a question that mentions a length of time or a hospital stay. This and the rule about deaths in the ICU kept 321 of the 501 staff questions away from it.
+- **Changed limits and groups.** Code compares both wordings and sends the question back if a number, an age limit or a group changed. `tests/test_reworder.py` tries this on 38,416 pairs of questions, as if the model had swapped one for the other. The code accepts no pair in which the answer is lost.
+- **Dropped or swapped conditions.** The model sometimes turned "How many soldiers over 60 died?" into "How many patients over 60 died?" So the model also has to say what kind of words the unknown ones are, and anything other than patients, sex, death, age or counting goes back to the researcher. This is the weakest check. It stopped 6 of 7 wrong rewordings on the building list, 4 of 6 on the unseen one, and neither of the two from hospital staff.
+
+**The model could not judge its own rewording.** On the practice list we asked it whether both versions count the same patients. It approved 7 of 9 wrong ones. A yes or no about the unknown words was too strict: it blocked 26 of 68 good rewordings, such as those for "folks" and "ladies". Naming the kind of word blocked 3 of 68.
+
 ## What to try next
 
-The preview uses the rules, because a wrong table is worse than a question back. A combination looks promising: rules first, then the 4B model for what the rules can't read. We worked this out afterwards from the same replies. It would answer 54 of the 57 questions and give 6 wrong tables, all about time in hospital, which code could block.
-
-Testing that needs new questions, because we have now seen both lists.
+**Score questions that a researcher writes without seeing the rules.** [count-questions.txt](../count-questions.txt) is the file for them. This is the only fair test of how many questions the rewording can answer, because we have now seen every other list.
 
 ## Limits
 
@@ -62,7 +96,9 @@ Testing that needs new questions, because we have now seen both lists.
 - The unseen list is easier for the models. Only 7 of its questions mention time in hospital, and each of those also has another condition the data lacks. On the building list, time in hospital was often the only problem.
 - The right answers come from each question's reference query by a rule, not from a researcher.
 - Both sources are public, so the models may have seen the questions during training.
-- We tried two small models with one style of prompt. A larger model may do better.
+- An AI assistant wrote the practice and conditions lists. They show weak spots, not how researchers ask.
+- In the rewording, the last check depends on the model. If it takes an unknown condition for a word about death or patients, the preview shows a wrong table, and only the researcher can notice it in the new wording.
+- We tried two small models with one style of prompt, and only the 4B model for the rewording. A larger model may do better.
 - Nobody has tested the preview with hospital data analysts.
 - Every answerable question on both lists asks about one group, such as women under 50, so one number would answer it. The query can filter only by minimum age and length of ICU stay, so the preview has to propose a table. A filter for sex, outcome and maximum age would bring 4 cells down to 1.
 
@@ -77,6 +113,6 @@ python scripts/score_preview.py docs/questions/test.txt
 The model comparison needs an NVIDIA GPU with 4 GB of memory. We used PyTorch 2.16.0, transformers 5.27.1, bitsandbytes 0.51.0, and the models [Qwen3-1.7B](https://huggingface.co/Qwen/Qwen3-1.7B/tree/70d244cc86ccca08cf5af4e1e306ecf908b1ad5e) and [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B/tree/1cfa9a7208912126459214e8b04321603b3df60c), stored in 4 bits.
 
 ```bash
-pip install transformers bitsandbytes
+pip install -e ".[model]"
 python scripts/score_local_model.py docs/questions/test.txt MODEL_FOLDER --replies runs/replies.json
 ```
