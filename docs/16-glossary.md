@@ -23,7 +23,7 @@
 | **FedAvg** | Federated averaging: the server averages hospitals' model updates weighted by data size |
 | **Federated analytics / query** | Answering questions (counts, statistics) across sites without moving data |
 | **Federated learning (FL)** | Training a shared model where the data lives; only model updates move |
-| **FHIR R4** | HL7's standard for exchanging health data as resources (Patient, Encounter, Observation) |
+| **FHIR R4** | HL7's standard for exchanging health data as resources (Patient, Encounter, Observation, Condition) |
 | **Gradient inversion** | Attack that rebuilds training inputs from model updates |
 | **HierFAVG** | Hierarchical FedAvg: aggregate within regions often, across regions less often |
 | **LiRA** | Likelihood-ratio membership-inference attack (Carlini et al. 2022) |

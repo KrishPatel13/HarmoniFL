@@ -20,7 +20,7 @@ bash scripts/run_local_eicu.sh /path/to/eicu-crd/2.0          # output: ~/harmon
 
 For a first look, put `SEEDS=1` in front: `SEEDS=1 bash scripts/run_local_eicu.sh ...`. Running it again without `SEEDS` keeps the finished harmonisation and redoes steps 3 to 5 with 5 seeds.
 
-The script refuses output folders inside the repository or in cloud-synced locations, checks the five input tables exist, then runs:
+The script refuses output folders inside the repository or in cloud-synced locations, checks the five input tables exist, then runs the steps below. A sixth file, `diagnosis.csv.gz`, is optional: only [counts by diagnosis](18-policy-and-query.md#counts-by-diagnosis) need it. To add it after a finished run, build a second network with `harmonifl harmonize-eicu` and a new `--out`. Running this script again would repeat the training too.
 
 0. `harmonifl preflight-eicu --eicu-dir DIR --out OUT`: before the long staging step, checks that each table has every column step 2 reads (it reads only the header line), that the disk holding OUT has 10 GiB free and that the machine has 8 GiB of memory. Both figures come from the [full-size rehearsal](#what-the-preflight-asks-for), which puts the run at eICU's size, extrapolated, at most about 6.4 GiB of disk and under 5 GiB of memory; to change them, set `MIN_FREE_GIB` or `MIN_MEMORY_GIB` before the command (`MIN_MEMORY_GIB=6 bash scripts/run_local_eicu.sh ...`). Its messages name only expected columns and sizes, never a value from the files.
 1. `harmonifl crosssite-check --eicu-dir DIR`: one aggregate number, how many patients have stays at more than one hospital. It decides whether the cross-site composition experiment is possible.

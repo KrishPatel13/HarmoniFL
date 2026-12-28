@@ -39,10 +39,14 @@ CREATE TABLE IF NOT EXISTS measurement (measurement_id BIGINT PRIMARY KEY, perso
   measurement_type_concept_id INTEGER NOT NULL, value_as_number DOUBLE, unit_concept_id INTEGER,
   visit_occurrence_id BIGINT, visit_detail_id BIGINT, measurement_source_value VARCHAR,
   unit_source_value VARCHAR, value_source_value VARCHAR);
+CREATE TABLE IF NOT EXISTS condition_occurrence (condition_occurrence_id BIGINT PRIMARY KEY, person_id BIGINT NOT NULL,
+  condition_concept_id INTEGER NOT NULL, condition_start_date DATE NOT NULL, condition_start_datetime TIMESTAMP,
+  condition_type_concept_id INTEGER NOT NULL, visit_occurrence_id BIGINT, visit_detail_id BIGINT,
+  condition_source_value VARCHAR);
 CREATE TABLE IF NOT EXISTS death (person_id BIGINT PRIMARY KEY, death_date DATE NOT NULL,
   death_datetime TIMESTAMP, death_type_concept_id INTEGER);
 """
-TABLE_ORDER = ["care_site", "person", "visit_occurrence", "visit_detail", "measurement", "death"]
+TABLE_ORDER = ["care_site", "person", "visit_occurrence", "visit_detail", "measurement", "condition_occurrence", "death"]
 
 
 def person_id(source: str) -> int:
@@ -77,6 +81,8 @@ def create_node_db(path: str | pathlib.Path, vocab: Vocabulary,
 
 
 def insert(con: duckdb.DuckDBPyConnection, frames: dict[str, pd.DataFrame]) -> dict[str, int]:
+    if "condition_occurrence" not in frames:  # an empty table would read as nobody being ill
+        con.execute("DROP TABLE condition_occurrence")
     counts = {}
     for table in TABLE_ORDER:
         df = frames.get(table)
