@@ -3,7 +3,7 @@
 The [count preview](../count-preview.md) turns a question into the least detailed table that answers it, or asks for clarification. We compared four ways to read the question. All of them run offline on a laptop.
 
 - **Fixed rules.** This is what the preview uses by default. Every word must be known, or it asks.
-- **Rules, then rewording.** With `--model`, a language model rewords the questions the rules can't read, and code checks the new wording. We built this last, so it has [its own section](#rules-then-rewording).
+- **Rules, then rewording.** With `--model`, a language model rewords the questions the rules can't read, and code checks the new wording. We built this later, so it has [its own section](#rules-then-rewording).
 - **A language model alone.** Qwen3 with 1.7 or 4 billion parameters writes the answer itself.
 - **The same model with checks.** The model only copies out the conditions it finds. Code checks that every number is explained, adds a split by sex or outcome if the model missed it, and works out the table.
 
@@ -13,6 +13,7 @@ The [count preview](../count-preview.md) turns a question into the least detaile
 - The 4B model alone answered 12 of the 14 unseen questions our data can answer, against 8 for the rules, with no wrong table on that list. All four extra questions use one phrase, such as "death status is 0". On the building list it gave 6 wrong tables.
 - With checks, neither model gave a wrong table, but neither read a question that the rules had missed.
 - Rules, then rewording, reads more ways of asking than the rules, but it isn't as safe. On 45 new questions it answered 33, against 11 for the rules and 34 for the 4B model alone. On all 779 unseen questions it gave 6 wrong tables, against 2 for the rules and 21 for the model alone.
+- Questions that name a diagnosis show the same. On 60 new ones, of which our data can answer 44, rewording answered 25, the rules 15 and the model alone 18. The model alone gave 17 wrong tables there, and the other two gave none. See [Diagnoses](#diagnoses).
 
 **The tables are small.** The ones the rules propose have 4 cells per hospital on average. The most detailed table the default policy allows has 64.
 
@@ -69,7 +70,7 @@ We built this after the comparison above, for the questions the rules can't read
 | **Paper titles, unseen** | 1 of 138 | 0, 0 wrong | 1, 1 wrong | 1, 0 wrong |
 | **New questions, unseen** | 45 of 60 | 11, 1 wrong | 34, 9 wrong | 33, 1 wrong |
 
-The first number in a cell counts the questions that got their answer, with the right or too much detail. The second counts the wrong tables. The [questions page](../questions/README.md) describes the lists.
+The first number in a cell counts the questions that got their answer, with the right or too much detail. The second counts the wrong tables. The [questions page](../questions/README.md) describes the lists. All scores in this section are from before the data had diagnoses.
 
 **Only the last four rows are tests.** We had seen the published lists by then, and an AI assistant wrote the practice and conditions lists while building this. We ran each of the last four lists once, after the code and prompts were committed in `515c385`, and changed neither in between.
 
@@ -88,14 +89,48 @@ So the rules stay the default, and a researcher who turns the rewording on has t
 What stops a wrong table:
 
 - **Time.** The model never sees a question that mentions a length of time or a hospital stay. This and the rule about deaths in the ICU kept 321 of the 501 staff questions away from it.
-- **Changed limits and groups.** Code compares both wordings and sends the question back if a number, an age limit or a group changed. `tests/test_reworder.py` tries this on 38,025 pairs of questions, as if the model had swapped one for the other. The code accepts no pair in which the answer is lost.
+- **Changed limits and groups.** Code compares both wordings and sends the question back if a number, an age limit or a group changed. `tests/test_reworder.py` tries this on 128,881 pairs of questions, as if the model had swapped one for the other. The code accepts no pair in which the answer is lost.
 - **Dropped or swapped conditions.** The model sometimes turned "How many soldiers over 60 died?" into "How many patients over 60 died?" So the model also has to say what kind of words the unknown ones are, and anything other than patients, sex, death, age or counting goes back to the researcher. This is the weakest check. It stopped 6 of 7 wrong rewordings on the building list, 4 of 6 on the unseen one, and neither of the two from hospital staff.
 
 **The model could not judge its own rewording.** On the practice list we asked it whether both versions count the same patients. It approved 7 of 9 wrong ones. A yes or no about the unknown words was too strict: it blocked 26 of 68 good rewordings, such as those for "folks" and "ladies". Naming the kind of word blocked 3 of 68.
 
+## Diagnoses
+
+The data now has [16 broad diagnoses](../06-harmonisation.md#diagnoses-16-broad-groups), such as sepsis and heart failure, and a question can name one of them. That changed the rules, the prompts and the checks, so we tested again on new questions.
+
+| List | The data can answer | Rules | Qwen3 4B, alone | Rules, then rewording |
+|---|---:|---:|---:|---:|
+| First version: for building | 32 of 66 | 8, 0 wrong | 19, 11 wrong | 29, 0 wrong |
+| **First version: new questions** | 44 of 60 | 11, 1 wrong | 19, 13 wrong | 25, 1 wrong |
+| **First version: paper titles that name a diagnosis** | 1 of 66 | 0, 0 wrong | 0, 0 wrong | 0, 0 wrong |
+| **First version: MIMICSQL, one diagnosis** | 0 of 150 | 0 wrong | 3 wrong | 0 wrong |
+| **Final version: more new questions** | 44 of 60 | 15, 0 wrong | 18, 17 wrong | 25, 0 wrong |
+
+The rows in bold are tests. We committed the code and the lists before each test, and ran each list once: `d115c37` is the first version and `eee67f6` the final one.
+
+**The first version had three faults.** Its test showed them. We fixed them and then wrote the second list of new questions from another random draw.
+
+- It ignored a share at the end of a question. "gastrointestinal bleeding men versus women percent" gave only the patients with bleeding, although a share of all men and all women also needs the others. This was the wrong table in the second row.
+- It took an unknown word in a polite opening for a group of patients, as in "Could you tell me how many ...", and turned good rewordings away.
+- It knew "suffered from a stroke", but not "suffered a stroke".
+
+**The final version gave no wrong table on its test.** Rewording answered 25 of the 44 questions and sent 19 back:
+
+- The model never saw 7 of them, because they mention a length of time or may mean something narrower than the diagnosis. "Shock mortality" can mean deaths caused by shock, for example.
+- The model itself chose to ask about 4.
+- The checks turned its wording away for 8. In 2 of these it had changed the question, such as "35-and-unders" to "under 35".
+
+On the first list of new questions, the fixes raised the answers from 25 to 31 and removed the wrong table. That isn't a test, because we had seen the list by then.
+
+**The model alone is not safe with diagnoses.** On the 120 new questions it gave 30 wrong tables. In 12 it moved an age limit by a year, and in 11 it left out the patients to compare with. In 5 it answered a question that the data can't answer, such as "Women killed by COPD: how many?"
+
+**16 broad diagnoses answer few of the published questions.** With them, the data can answer 2 more of the 102 OMOP questions, 1 of the 66 paper titles and none of the 150 from MIMICSQL. Of those 150, 108 ask for a single diagnosis code or title, such as "rheumatoid arthritis", and 42 for the diagnosis at admission. The data still can't answer any of the 501 questions from hospital staff.
+
+**On the older lists little changed.** On the 779 unseen questions of the section above, the final version gives 7 wrong tables instead of 6. It answers 31 of the 45 new questions from then instead of 33, because it now sends a question back if a rewording may leave out patients who are needed.
+
 ## What to try next
 
-- **Give the count query more facts**, such as the diagnosis. Better reading can't help with questions the data can't answer.
+- **Offer the broad group when a question needs a narrower one.** "Cardiogenic shock" is sent back today. The preview could say that the data has shock as a whole, and the researcher could decide whether that is enough. Single codes would answer more questions, but [few hospitals have enough patients with one code](diagnosis-groups.md#why-groups-and-not-single-codes) to show a count.
 - **Score questions that researchers write without seeing the rules.** [count-questions.txt](../count-questions.txt) is the file for them. An AI assistant worded the new questions above, so they can't replace this.
 
 ## Limits
@@ -104,11 +139,12 @@ What stops a wrong table:
 - The unseen list is easier for the models. Only 7 of its questions mention time in hospital, and each of those also has another condition the data lacks. On the building list, time in hospital was often the only problem.
 - The right answers come from each question's reference query by a rule, not from a researcher.
 - Both sources are public, so the models may have seen the questions during training.
-- An AI assistant wrote the practice, conditions and new questions. They show weak spots, not how researchers ask.
+- An AI assistant wrote the practice and conditions lists, the building list for diagnoses and all the new questions. They show weak spots, not how researchers ask.
+- We picked the paper titles that name a diagnosis with the words the rules know. They can't show how many names the rules miss.
 - In the rewording, the last check depends on the model. If it takes an unknown condition for a word about death or patients, the preview shows a wrong table, and only the researcher can notice it in the new wording.
 - We tried two small models with one style of prompt, and only the 4B model for the rewording. A larger model may do better.
 - Nobody has tested the preview with hospital data analysts.
-- Every answerable question on both lists asks about one group, such as women under 50, so one number would answer it. The query can filter only by minimum age and length of ICU stay, so the preview has to propose a table. A filter for sex, outcome and maximum age would bring 4 cells down to 1.
+- Every answerable question on both lists asks about one group, such as women under 50, so one number would answer it. The query can filter only by minimum age, length of ICU stay and one diagnosis, so the preview has to propose a table. A filter for sex, outcome and maximum age would bring 4 cells down to 1.
 
 ## Reproduce
 
