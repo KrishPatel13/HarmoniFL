@@ -1,0 +1,136 @@
+# For testing the preview: 66 published papers about intensive care whose title is a question and names one of the 16 diagnoses.
+# From PubMed on December 28, 2026. README.md in this folder explains the search. The number above each title is its PubMed ID.
+# An AI assistant wrote the answers before the titles were scored. The data can answer one of them.
+
+# 9435963, 1997
+Acute renal failure, critical illness and the artificial kidney: can we predict outcome? => ask
+# 10483670, 1999
+Diabetic ketoacidosis--persistent high mortality despite modern intensive care medicine? => ask
+# 11801851, 2001
+Dying from or with a nosocomial pneumonia in the intensive care unit? => ask
+# 12096675, 2002
+Acute renal failure in the intensive care unit: does it really increase mortality? => died, acute kidney injury
+# 15917980, 2005
+Mortality prediction in critical care for acute stroke: Severity of illness-score or coma-scale? => ask
+# 16276172, 2005
+Monitoring global volume-related hemodynamic or regional variables after initial resuscitation: What is a better predictor of outcome in critically ill septic patients? => ask
+# 16426936, 2006
+Does coexistence with bronchiectasis influence intensive care unit outcome in patients with chronic obstructive pulmonary disease? => ask
+# 17245329, 2007
+Renal replacement therapy in critically ill patients with acute renal failure: does a greater dose improve survival? => ask
+# 19123072, 2008
+Does admission from different sources have any influence on intensive care unit outcome in COPD patients? => ask
+# 19226440, 2009
+Excess circulating angiopoietin-2 levels in sepsis: harbinger of death in the intensive care unit? => ask
+# 19430237, 2009
+Does de-escalation of antibiotic therapy for ventilator-associated pneumonia affect the likelihood of recurrent pneumonia or mortality in critically ill surgical patients? => ask
+# 19901690, 2009
+Concerns regarding the methodology of the study entitled "Does de-escalation of antibiotic therapy for ventilator-associated pneumonia affect the likelihood of recurrent pneumonia or mortality in critically ill surgical patients?" => ask
+# 20145195, 2010
+In-hospital death of critically ill patients who have congestive heart failure: does size of hospital matter? => ask
+# 20587083, 2010
+Dirty mouth? Should you clean it out? Decontamination for the prevention of pneumonia and mortality in the ICU => ask
+# 22610213, 2012
+Is admission to and surviving the intensive care unit an outcome measure of optimal treatment for patients with diabetes? => ask
+# 22743786, 2012
+Do established prognostic factors explain the different mortality rates in ICU septic patients around the world? => ask
+# 23584311, 2014
+Does change of catecholamine use improve the outcome of patients with shock admitted to intensive care unit? => ask
+# 23719654, 2013
+Fungal sepsis in the ICU: are we doing better? Trends in incidence, diagnosis, and outcome => ask
+# 24015058, 2013
+COPD exacerbations admitted to intensive care unit. Organization, mortality, and noninvasive or invasive mechanical ventilation strategies: are they sufficiently well known? => ask
+# 24534988, 2014
+Efficacy of noninvasive ventilation and hospital outcomes of acute chronic obstructive pulmonary disease in the ICU: a question of volume alone? => ask
+# 25378919, 2014
+How do COPD comorbidities affect ICU outcomes? => ask
+# 25668086, 2014
+Does albumin replacement improve outcome in critically ill patients with severe sepsis or septic shock? => ask
+# 25810612, 2015
+Could a protocol based on early goal-directed therapy improve outcomes in patients with severe sepsis and septic shock in the Intensive Care Unit setting? => ask
+# 26392758, 2015
+Does eosinophilic COPD exacerbation have a better patient outcome than non-eosinophilic in the intensive care unit? => ask
+# 26557484, 2015
+Can enteral antibiotics be used to treat pneumonia in the surgical intensive care unit? A clinical outcomes and cost comparison => ask
+# 27181707, 2016
+Can we improve clinical outcomes in patients with pneumonia treated with antibiotics in the intensive care unit? => ask
+# 27242107, 2016
+Is impaired cerebrovascular autoregulation associated with outcome in patients admitted to the ICU with early septic shock? => ask
+# 27625469, 2016
+Cardiac troponin trends and severity in chronic obstructive pulmonary disease exacerbation: Are limits properly associated for Intensive Care Unit outcome? => ask
+# 27767977, 2016
+Can leukocyte antisedimentation rate (LAR) predict septic complications and critical care survival early in polytrauma and burn victims? => ask
+# 27887981, 2017
+Predictors of Mortality in the Critically Ill Cirrhotic Patient: Is the Model for End-Stage Liver Disease Enough? => ask
+# 28662912, 2017
+Does Antipyresis Improve Mortality in Critically Ill Septic Patients? => ask
+# 28844159, 2017
+Do Video-EEG Monitoring Findings in ICU Patients With Acute Stroke Predict Development of Seizures and Survival During Follow-up? => ask
+# 29065350, 2018
+Which one is a better predictor of ICU mortality in septic patients? Comparison between serial serum lactate concentrations and its removal rate => ask
+# 29123560, 2017
+Outcomes in patients with acute kidney injury reviewed by Critical Care Outreach: What is the role of the National Early Warning Score? => ask
+# 29198069, 2017
+Does metformin exposure before ICU stay have any impact on patients' outcome? A retrospective cohort study of diabetic patients => ask
+# 29404078, 2015
+Does Total Parenteral Nutrition Increase the Mortality of Patients with Severe Sepsis in the ICU? => ask
+# 29652705, 2018
+Is Procalcitonin-Guided Therapy Associated With Beneficial Outcomes in Critically Ill Patients With Sepsis? => ask
+# 30557263, 2019
+Can We Improve Long-Term Survival of Patients With Severe Sepsis at ICU Admission? => ask
+# 30662978, 2018
+The impact of acute kidney injury on frailty status in critical illness survivors-is there enough evidence? => ask
+# 31645834, 2019
+Predictors of Mortality in Acute Kidney Injury Patients in an Intensive Care Unit: Is Hemodialysis No Good? => ask
+# 32021870, 2020
+Obesity and the Survival of Critically Ill Patients with Acute Kidney Injury: A Paradox within the Paradox? => ask
+# 32296515, 2020
+Acute kidney injury and adverse outcomes of critical illness: correlation or causation? => ask
+# 32635756, 2021
+Obesity, overweight and survival in critically ill patients with SARS-CoV-2 pneumonia: is there an obesity paradox? Preliminary results from Italy => ask
+# 32674071, 2020
+How important is obesity as a risk factor for respiratory failure, intensive care admission and death in hospitalised COVID-19 patients? Results from a single Italian centre => ask
+# 32767076, 2020
+Could lung bacterial dysbiosis predict ICU mortality in patients with extra-pulmonary sepsis? A proof-of-concept study => ask
+# 33315946, 2020
+One year after ICU admission for severe community-acquired pneumonia of bacterial, viral or unidentified etiology. What are the outcomes? => ask
+# 33745415, 2021
+The effect of body mass index on the development of acute kidney injury and mortality in intensive care unit: is obesity paradox valid? => ask
+# 33753046, 2021
+Psychological Outcomes in Family Members of Patients With Acute Respiratory Failure: Does Inter-ICU Transfer Play a Role? => ask
+# 34097763, 2021
+Outcomes of adult patients in the intensive care unit with Pseudomonas aeruginosa pneumonia who received an active anti-pseudomonal β-lactam: Does "S" equal success in the presence of resistance to other anti-pseudomonal β-lactams? => ask
+# 34337924, 2021
+Clinical course and outcomes of critically ill patients with SARS-CoV-2 pneumonia: is a model of clinical worsening prediction possible? => ask
+# 34395203, 2021
+What's New in Critical Illness and Injury Science? Mortality effects of tocilizumab for patients admitted with COVID-19 pneumonia => ask
+# 35018969, 2021
+Can blood urea Nitrogen-to-Albumin ratio predict mortality in patients with moderate-to-severe COVID-19 pneumonia hospitalized in the intensive care unit? => ask
+# 35311788, 2022
+Early Vasopressor Initiation Increases Mortality in Patients With Septic Shock: Less Intensive Intervention or More Critically Ill Patients? => ask
+# 35623857, 2022
+Overhydration in acute kidney injury: Is it always a menace to critically ill patients? A survival study using bioimpedance spectroscopy => ask
+# 36210508, 2023
+Does the presence of oral health teams influence the incidence of ventilator-associated pneumonia and mortality of patients in intensive care units? Systematic review => ask
+# 36627082, 2023
+Are the thorax Computed Tomography findings of ICU patients diagnosed with COVID-19 pneumonia related to the duration of hospital stay and mortality? => ask
+# 36876204, 2022
+Sepsis in Intensive Care Unit: Which Score Predicts Better about Outcome? => ask
+# 37326478, 2023
+Do Prolonged Infusions of β-Lactam Antibiotics Improve Outcomes in Critically Ill Patients With Sepsis? => ask
+# 38863355, 2024
+Are sodium-glucose co-transporter-2 inhibitors associated with improved outcomes in diabetic patients admitted to intensive care units with septic shock? => ask
+# 39574173, 2024
+Do prolonged infusions of β-lactam antibiotics improve outcomes in critically ill patients with sepsis? It is time to say yes => ask
+# 40376192, 2025
+Association Between Lactate-to-Albumin Ratio and 28-Day All-Cause Mortality in Critical Care Patients with COPD: Can Both Arterial and Peripheral Venous Lactate Serve as Predictors? => ask
+# 40647611, 2025
+Atrial Fibrillation Among ICU Patients with Type 2 Respiratory Failure: Who Is at Risk and What Are the Outcomes? => ask
+# 41140665, 2025
+Is calprotectin a reliable marker in surgical ICU settings? A clinical evaluation of its role in sepsis and mortality prediction => ask
+# 41248095, 2026
+Does oXiris Matter? A Comparative Outcome Study in Continuous Renal Replacement Therapy-Treated Septic Intensive Care Unit Patients => ask
+# 41903245, 2026
+Sepsis-induced coagulopathy and outcomes - What about bleeding? A propensity score-matched study in critically ill patients with septic shock => ask
+# 42278970, 2026
+Are Inflammatory Biomarkers at ICU Discharge Still Predictive of Post-ICU Mortality in Sepsis and Septic Shock? A Retrospective, Single-Center Cohort Study => ask
