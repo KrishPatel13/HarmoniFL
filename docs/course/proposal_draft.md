@@ -221,35 +221,35 @@ This draft, the literature search behind it and the prototype code were produced
 
 ## References
 
-The AI assistant checked entries without \[verify\] against the source on December 23, 2026. Entries marked \[verify\] still need that check, and the team checks every entry by hand before submission. Numbers 1–23 match the term kit's reading list, so some entries are background and not cited above.
+The AI assistant checked entries without \[verify\] against the source on December 23, 2026. Entries marked \[verify\] still need that check, and the team checks every entry by hand before submission. On December 28, 2026 the assistant also compared the authors, title, year and pages of every entry except number 15 with the publisher's, PubMed's or arXiv's record. That check says nothing about whether a source supports the claim it is cited for. Numbers 1–23 match the term kit's reading list, so some entries are background and not cited above.
 
-1. Abadi M, Chu A, Goodfellow I, et al. Deep learning with differential privacy. ACM CCS 2016. \[verify\]
-2. Bonawitz K, Ivanov V, Kreuter B, et al. Practical secure aggregation for privacy-preserving machine learning. ACM CCS 2017. \[verify\]
-3. Carlini N, Chien S, Nasr M, Song S, Terzis A, Tramèr F. Membership inference attacks from first principles. IEEE S&P 2022. \[verify\]
-4. Dayan I, Roth HR, Zhong A, et al. Federated learning for predicting clinical outcomes in patients with COVID-19. Nature Medicine 2021;27:1735–1743. \[verify\]
+1. Abadi M, Chu A, Goodfellow I, et al. Deep learning with differential privacy. ACM CCS 2016:308–318. [doi:10.1145/2976749.2978318](https://doi.org/10.1145/2976749.2978318) \[verify\]
+2. Bonawitz K, Ivanov V, Kreuter B, et al. Practical secure aggregation for privacy-preserving machine learning. ACM CCS 2017:1175–1191. [doi:10.1145/3133956.3133982](https://doi.org/10.1145/3133956.3133982) \[verify\]
+3. Carlini N, Chien S, Nasr M, Song S, Terzis A, Tramèr F. Membership inference attacks from first principles. IEEE S&P 2022:1897–1914. [doi:10.1109/SP46214.2022.9833649](https://doi.org/10.1109/SP46214.2022.9833649) \[verify\]
+4. Dayan I, Roth HR, Zhong A, et al. Federated learning for predicting clinical outcomes in patients with COVID-19. Nature Medicine 2021;27:1735–1743. [doi:10.1038/s41591-021-01506-3](https://doi.org/10.1038/s41591-021-01506-3) \[verify\]
 5. European Data Protection Board. Opinion 28/2024 on certain data protection aspects related to the processing of personal data in the context of AI models. December 2024. \[verify\]
-6. Hatamizadeh A, Yin H, Molchanov P, et al. Do gradient inversion attacks make federated learning unsafe? IEEE Transactions on Medical Imaging 2023. \[verify\]
+6. Hatamizadeh A, Yin H, Molchanov P, et al. Do gradient inversion attacks make federated learning unsafe? IEEE Transactions on Medical Imaging 2023;42(7):2044–2056. [doi:10.1109/TMI.2023.3239391](https://doi.org/10.1109/TMI.2023.3239391) \[verify\]
 7. HL7 International. CDS Hooks specification. [cds-hooks.hl7.org](https://cds-hooks.hl7.org/) \[verify\]
 8. HL7 International. FHIR R4. [hl7.org/fhir/R4](https://hl7.org/fhir/R4/) \[verify\]
-9. HL7 International. FHIR to OMOP Implementation Guide (Vulcan), v1.0.0, 2026. \[verify\] [hl7.org/fhir/uv/omop](https://hl7.org/fhir/uv/omop/)
-10. Hripcsak G, Duke JD, Shah NH, et al. Observational Health Data Sciences and Informatics (OHDSI): opportunities for observational researchers. Studies in Health Technology and Informatics 2015;216:574–578. \[verify\]
-11. Kaissis G, Ziller A, Passerat-Palmbach J, et al. End-to-end privacy preserving deep learning on multi-institutional medical imaging. Nature Machine Intelligence 2021;3:473–484. \[verify\]
-12. Liu L, Zhang J, Song SH, Letaief KB. Client-edge-cloud hierarchical federated learning. IEEE ICC 2020. \[verify\]
-13. McMahan B, Moore E, Ramage D, Hampson S, Agüera y Arcas B. Communication-efficient learning of deep networks from decentralized data. AISTATS 2017. \[verify\]
-14. NIST. SP 800-226: Guidelines for evaluating differential privacy guarantees. March 2025. \[verify\]
+9. HL7 International. FHIR to OMOP Implementation Guide (Vulcan), v1.0.0, April 30, 2026. [hl7.org/fhir/uv/omop/INFORMATIVE1](https://hl7.org/fhir/uv/omop/INFORMATIVE1/) (version 2.0.0 followed on December 18, 2026) \[verify\]
+10. Hripcsak G, Duke JD, Shah NH, et al. Observational Health Data Sciences and Informatics (OHDSI): opportunities for observational researchers. Studies in Health Technology and Informatics 2015;216:574–578. [doi:10.3233/978-1-61499-564-7-574](https://doi.org/10.3233/978-1-61499-564-7-574) \[verify\]
+11. Kaissis G, Ziller A, Passerat-Palmbach J, et al. End-to-end privacy preserving deep learning on multi-institutional medical imaging. Nature Machine Intelligence 2021;3:473–484. [doi:10.1038/s42256-021-00337-8](https://doi.org/10.1038/s42256-021-00337-8) \[verify\]
+12. Liu L, Zhang J, Song SH, Letaief KB. Client-edge-cloud hierarchical federated learning. IEEE ICC 2020. [doi:10.1109/ICC40277.2020.9148862](https://doi.org/10.1109/ICC40277.2020.9148862) \[verify\]
+13. McMahan B, Moore E, Ramage D, Hampson S, Agüera y Arcas B. Communication-efficient learning of deep networks from decentralized data. AISTATS 2017, [PMLR 54:1273–1282](https://proceedings.mlr.press/v54/mcmahan17a.html) \[verify\]
+14. NIST. SP 800-226: Guidelines for evaluating differential privacy guarantees. March 2025. [doi:10.6028/NIST.SP.800-226](https://doi.org/10.6028/NIST.SP.800-226) \[verify\]
 15. Ontario. Personal Health Information Protection Act, 2004 (PHIPA). \[verify\]
-16. Pati S, Baid U, Edwards B, et al. Federated learning enables big data for rare cancer boundary detection. Nature Communications 2022;13:7346. \[verify\]
+16. Pati S, Baid U, Edwards B, et al. Federated learning enables big data for rare cancer boundary detection. Nature Communications 2022;13:7346. [doi:10.1038/s41467-022-33407-5](https://doi.org/10.1038/s41467-022-33407-5) \[verify\]
 17. Pfohl SR, Dai AM, Heller K. Federated and differentially private learning for electronic health records. Machine Learning for Health (ML4H) at NeurIPS 2019, extended abstract. [arXiv:1911.05861](https://arxiv.org/abs/1911.05861)
-18. Pollard TJ, Johnson AEW, Raffa JD, et al. The eICU Collaborative Research Database, a freely available multi-center database for critical care research. Scientific Data 2018;5:180178. \[verify\]
-19. Rieke N, Hancox J, Li W, et al. The future of digital health with federated learning. npj Digital Medicine 2020;3:119. \[verify\]
-20. Sheller MJ, Edwards B, Reina GA, et al. Federated learning in medicine: facilitating multi-institutional collaborations without sharing patient data. Scientific Reports 2020;10:12598. \[verify\]
-21. Steinke T, Nasr M, Jagielski M. Privacy auditing with one (1) training run. NeurIPS 2023. \[verify\]
-22. Teo ZL, Jin L, Li S, et al. Federated machine learning in healthcare: a systematic review on clinical applications and technical architecture. Cell Reports Medicine 2024;5(2):101419. [doi:10.1016/j.xcrm.2024.101419](https://doi.org/10.1016/j.xcrm.2024.101419)
-23. Yousefpour A, Shilov I, Sablayrolles A, et al. Opacus: user-friendly differential privacy library in PyTorch. arXiv:2109.12298, 2021. \[verify\]
+18. Pollard TJ, Johnson AEW, Raffa JD, et al. The eICU Collaborative Research Database, a freely available multi-center database for critical care research. Scientific Data 2018;5:180178. [doi:10.1038/sdata.2018.178](https://doi.org/10.1038/sdata.2018.178) \[verify\]
+19. Rieke N, Hancox J, Li W, et al. The future of digital health with federated learning. npj Digital Medicine 2020;3:119. [doi:10.1038/s41746-020-00323-1](https://doi.org/10.1038/s41746-020-00323-1) \[verify\]
+20. Sheller MJ, Edwards B, Reina GA, et al. Federated learning in medicine: facilitating multi-institutional collaborations without sharing patient data. Scientific Reports 2020;10:12598. [doi:10.1038/s41598-020-69250-1](https://doi.org/10.1038/s41598-020-69250-1) \[verify\]
+21. Steinke T, Nasr M, Jagielski M. Privacy auditing with one (1) training run. NeurIPS 2023. [arXiv:2305.08846](https://arxiv.org/abs/2305.08846) \[verify\]
+22. Teo ZL, Jin L, Liu N, et al. Federated machine learning in healthcare: a systematic review on clinical applications and technical architecture. Cell Reports Medicine 2024;5(2):101419. [doi:10.1016/j.xcrm.2024.101419](https://doi.org/10.1016/j.xcrm.2024.101419) (an [erratum](https://doi.org/10.1016/j.xcrm.2024.101481) added the third author)
+23. Yousefpour A, Shilov I, Sablayrolles A, et al. Opacus: user-friendly differential privacy library in PyTorch. [arXiv:2109.12298](https://arxiv.org/abs/2109.12298), 2021. \[verify\]
 24. Kerkouche R, Ács G, Castelluccia C, Genevès P. Privacy-preserving and bandwidth-efficient federated learning: an application to in-hospital mortality prediction. ACM Conference on Health, Inference, and Learning (CHIL) 2021. [doi:10.1145/3450439.3451859](https://doi.org/10.1145/3450439.3451859) (checked against the open-access HAL copy, hal-03160473)
 25. Tertulino R, Alencar L, Almeida R. Protocol choices matter more than the aggregation algorithm: federated learning for in-hospital mortality prediction in care-unit and multi-hospital federations. Preprint, 2026. [arXiv:2610.17265](https://arxiv.org/abs/2610.17265)
 26. Vatani H, Ebrahimi Atani R. FedSelect-ME: a secure multi-edge federated learning framework with adaptive client scoring. Preprint, 2025. [arXiv:2511.01898](https://arxiv.org/abs/2511.01898)
 27. Zhang H, Li X, Sen P, Roukos S, Hashimoto T. A closer look at the calibration of differentially private learners. NeurIPS 2022 workshop on Algorithmic Fairness through the Lens of Causality and Privacy. [arXiv:2210.08248](https://arxiv.org/abs/2210.08248)
 28. Maddock S, Cormode G, Maple C. Private federated multiclass post-hoc calibration. Preprint, 2025. [arXiv:2510.01987](https://arxiv.org/abs/2510.01987) \[verify\]
 29. Bu Z, Wang H, Dai Z, Long Q. On the convergence and calibration of deep learning with differential privacy. [arXiv:2106.07830](https://arxiv.org/abs/2106.07830), version 6, 2023. \[verify\]
-30. Nehzati M. Federated learning for 30-day readmission prediction: a controlled evaluation of federation effects versus algorithm standardization across 47 healthcare institutions. Informatics in Medicine Unlocked 2026:101772. [doi:10.1016/j.imu.2026.101772](https://doi.org/10.1016/j.imu.2026.101772) \[verify\]
+30. Nehzati M. Federated learning for 30-day readmission prediction: a controlled evaluation of federation effects versus algorithm standardization across 47 healthcare institutions. Informatics in Medicine Unlocked 2026;64:101772. [doi:10.1016/j.imu.2026.101772](https://doi.org/10.1016/j.imu.2026.101772) \[verify\]
