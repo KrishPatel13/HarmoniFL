@@ -1,0 +1,39 @@
+# Questions for scoring the count preview. docs/count-preview.md explains how to run the score.
+#
+# Write one question per line, then => and the least detailed answer that would still satisfy
+# the person asking. Lines that start with # are ignored.
+#
+# What the data can show: the number of adults whose first ICU stay lasted at least 24 hours.
+# It can be split by age band, by recorded sex and by whether the patient died in hospital, and
+# limited to patients from a certain age or to longer stays. There are no diagnoses, dates,
+# treatments or averages.
+#
+# Answers:
+#   total     one overall number
+#   sex       split by sex
+#   died      split by whether the patient died in hospital
+#   age 20    split by age, where 20 years is the widest band that still answers the question
+#   age       split by age, where the question leaves the width open
+#   from 65   only patients aged 65 or older, when the question is only about them
+#   stay 48   only ICU stays of at least 48 hours, when the question is only about them
+#   ask       the data can't show it, the default rules don't allow it, or the question is unclear
+# Join them with commas: from 65, died
+#
+# Age bands start at 0, so 20-year bands are 0-19, 20-39, 40-59 and so on. Choose the widest band
+# with an edge at every age where the question splits people: age 65 for "under 65, and 65 or
+# older", age 5 for "under 40, 40 to 64, and 65 or older". By default hospitals allow bands of
+# 5 years or wider.
+#
+# Examples (not counted):
+#   How many patients died? => died
+#   How many patients aged 65 or older died? => from 65, died
+#   Do more men than women die in hospital? => sex, died
+#   How many patients are under 65, and how many are 65 or older? => age 65
+#   How many patients had sepsis? => ask
+#
+# For a fair test:
+#   - Write the questions yourself, the way a researcher would say them. Aim for about 60.
+#   - Cover totals, single splits, combinations, age cut-offs, rates and longer stays.
+#   - Make about a quarter of them questions where the right answer is ask.
+#   - Finish the list before anyone improves the preview, and don't use it to build the preview.
+

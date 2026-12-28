@@ -64,7 +64,7 @@ The coordinator adds cells only between hospitals that answered at the same age-
 
 ## How Topics 1 and 2 build on this
 
-- **Topic 1 (Krish, issue #15):** this version is data-independent: it uses the requested detail or the policy minimum. Topic 1's assistant would choose *the least detailed answer that still answers the researcher's stated question*, e.g. "10-year bands are enough to compare under-65s with over-65s".
+- **Topic 1 (Krish, issue #15):** this version is data-independent: it uses the requested detail or the policy minimum. Topic 1's assistant would choose *the least detailed answer that still answers the researcher's stated question*, e.g. two age bands split at 65 to compare patients under 65 with everyone older. 10-year bands would not do, because 60-69 mixes the two groups.
 - **Topic 2 (Hrutil, issue #16):** generalisation here is only age bands. Topic 2 would generalise codes along concept hierarchies (needs Athena, issue #17), respect per-patient consent, and formally verify that each generalised value is a valid ancestor of the original.
 
 ## Tests
