@@ -5,7 +5,8 @@ from runpy import run_path
 import duckdb
 import pytest
 
-from harmonifl.cohort import CohortSpec
+from harmonifl.cohort import CohortSpec, cohort_sql
+from harmonifl.intent import suggest
 from harmonifl.policy import Policy
 from harmonifl.query import CountQuery, _cells
 
@@ -86,6 +87,26 @@ def test_age_rows_match_the_real_query(network):
         narrow, wide, older = count(5), count(65), count(5, min_age=65)
     assert wide[0] == sum(n for start, n in narrow.items() if start < 65) > 0
     assert wide[65] == sum(n for start, n in narrow.items() if start >= 65) == sum(older.values()) > 0
+
+
+@pytest.mark.parametrize("question,where,cell", [
+    ("How many women under 67 died?", "c.age < 67 AND c.gender_concept_id IS DISTINCT FROM 8507 AND c.died",
+     dict(age_band=0, sex="female_or_unknown", died=1)),
+    ("How many men over 65 survived?", "c.age > 65 AND c.gender_concept_id = 8507 AND NOT c.died", dict(sex="male", died=0)),
+    ("What share of patients are 65 or older?", "c.age >= 65", dict(age_band=65)),
+])
+def test_the_answer_is_in_the_proposed_table(network, question, where, cell):
+    """Before noise, the matching cells of the proposed table add up to the number a direct count gives."""
+    plan = suggest(question, Policy())["query"]
+    q = CountQuery(group_by=tuple(plan["group_by"]), age_band_years=plan["age_band_years"], cohort=CohortSpec(**plan["cohort"]))
+    direct = added = 0
+    for hospital in network:
+        with duckdb.connect(hospital.db_path, read_only=True) as con:
+            direct += con.execute(f"SELECT count(DISTINCT c.person_id) FROM ({cohort_sql(CohortSpec())}) c "
+                                  f"WHERE {where}").fetchone()[0]
+            added += sum(n for key, n in _cells(con, q, q.age_band_years).items()
+                         if cell.items() <= dict(zip(q.group_by, key)).items())
+    assert added == direct > 0
 
 
 def test_the_question_file_can_be_read():
