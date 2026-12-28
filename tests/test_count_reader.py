@@ -105,6 +105,13 @@ Do patients with sepsis die more often than those without? => died, sepsis
 Is mortality higher with pneumonia than without? => died, pneumonia
 Is mortality higher in patients over 80? => age 81, died
 Is survival lower in women with sepsis than in men with sepsis? => with sepsis, sex, died
+How many women who suffered a stroke died? => with stroke, sex, died
+How many women had sepsis, and what percentage? => sex, sepsis
+Sepsis, men versus women, percent => sex, sepsis
+Percent and number of patients with sepsis => sepsis
+How many patients over 80 died, and what percentage? => from 81, died
+How many patients over 80 died, and what percentage of the total? => age 81, died
+Of the men, how many had sepsis and died, and what share? => sex, died, sepsis
 """
 ASKS = """
 How many epileptic patients died?                   an illness the data doesn't have
@@ -225,6 +232,9 @@ FRAMES = {
     "What share of {a} {d} compared with {b}?": lambda a, b, d: [a, b, a & d, b & d],
     "Are {a} more likely to die than {b}?": lambda a, b, d: [a, b, a & DEATHS, b & DEATHS],
     "What share of {a} are {b}?": lambda a, b, d: [a, a & b],
+    "How many {a} {d}, and what percentage?": lambda a, b, d: [a, a & d],
+    "Of the {a}, how many {d}, and what share is that?": lambda a, b, d: [a, a & d],
+    "Number of {a}, and percent of the total": lambda a, b, d: [EVERYONE, a],
 }
 
 

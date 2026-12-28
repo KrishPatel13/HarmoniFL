@@ -34,6 +34,8 @@ What portion of the men had a stroke? => What share of men had a stroke?
 Are folks without diabetes likelier to pull through? => Compare the number of patients who survived with and without diabetes.
 What is the fatality rate among patients with shock? => What share of patients with shock died?
 Draw the age profile of stroke patients => How many patients with a stroke are there by age?
+Could you tell me how many patients with sepsis died? => How many patients with sepsis died?
+Please supply the number of women over 80 who died => How many women over 80 died?
 """
 CHANGES = """
 How many folks over 65 survived? => How many patients 65 or older survived?          the limit moved by a year
@@ -59,6 +61,7 @@ How many folks with cirrhosis passed away? => How many patients with liver disea
 How many folks without sepsis passed away? => How many patients with sepsis died?    the wrong patients
 What share of the folks had sepsis? => How many patients had sepsis?                 nobody left to compare with
 How many folks with sepsis and shock passed away? => How many patients with sepsis died?  one diagnosis is gone
+Kindly compare the number of folks over 80 => How many patients are over 80?         nobody left to compare with
 """
 TIME = """minute hours day nights overnight weeks weekend months stayed hospitalized hospitalised length los longer during
 before after within until since""".split()

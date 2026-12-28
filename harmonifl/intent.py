@@ -160,13 +160,16 @@ def _within(text: str, pairs: int) -> set[str]:
         return set(re.findall(r"\b(?:AGE|ILL|STAY)\b", part))
 
     def subject(count):  # "patients over 80", in "how many patients over 80 died or had sepsis"
+        if re.match(rf"(?:and )?{HEAD} {VERB}", count):
+            return ""  # "how many had sepsis" names nobody before the verb
         count = re.sub(rf"^(?:(?:and|how likely|how often|{HEAD}|{VERB}) )+", "", count)
         before = re.split(rf"\b(?:{VERB}|to |more |less |likely|often)", count)[0]
         return "" if before == count or re.search(r"\bor\b", before) else before
 
     groups = re.search(rf"{BY}|\bSEXES\b|\bAGES\b", text)
     text = " ".join(re.sub(BY, " ", text).split())
-    text = re.sub(rf"^(?:x )+(?={HEAD})", "", text)  # "Colleagues, how many ..."
+    # "Could you tell me" names no patients, but "compare the number of women over 80" also needs the others.
+    text = re.sub(rf"^(?:(?!{HEAD}|{COMPARING})[a-z]+ )+(?=(?:compare )?{HEAD})", "", text)
     text = re.sub(r"\b(WOMEN|MEN) PEOPLE\b", r"\1", text)  # female patients
     # "men and women" is one group, and so is "died or survived".
     for one, other in (("WOMEN", "MEN"), ("MEN", "WOMEN")):
@@ -184,12 +187,16 @@ def _within(text: str, pairs: int) -> set[str]:
     # "Of the patients over 80, how many died?"
     scope = re.match(rf"(?:of|in|for|among) (?:(?!or\b)[^;])*(?=; {HEAD})", text)
     scope = scope[0] if scope else ""
-    counts = [" ".join([*count.split(), ""]) for count in text[len(scope):].split(";")
-              if re.search(rf"\b(?:{WHO}|DIED|AGE|ILL|STAY|x)\b", count)]
+    counts, found = [], []
+    for count in text[len(scope):].split(";"):
+        if re.search(rf"\b(?:{WHO}|DIED|AGE|ILL|STAY|x)\b", count):
+            counts.append(" ".join([*count.split(), ""]))
+        elif re.search(PART, count):  # "How many women had a stroke, and what percentage?"
+            unclear = not counts or re.search(r"\b(?:of|total|overall)\b", count)
+            found.append(limits("" if unclear else subject(counts[-1])))
     if re.search(r"\bout of\b", text) or not (groups or pairs or len(counts) > 1) and re.search(
             rf"{COMPARING}|\b(?:more|less|fewer)\b", text):
         return set()  # a share of others, or a comparison with patients it doesn't mention
-    found = []
     for count in counts:
         if among := re.search(AMONG, count):
             count = among[1]
@@ -234,7 +241,7 @@ def parse(question: str) -> Parsed:
     for key, names in NAMES.items():
         take(rf"\b(?:{names})\b", "ILL", lambda key=key: ill.add(key))
     take(r"\b(?:a )?(?:recorded )?diagnosis of (?:a |an )?ILL\b|\bILL diagnosis\b", "ILL")
-    take(r"\b(?:diagnosed with|suffer(?:s|ed|ing)? from|having) (?:a |an )?ILL\b", "with ILL")
+    take(r"\b(?:diagnosed with|suffer(?:s|ed|ing)?(?: from)?|having) (?:a |an )?ILL\b", "with ILL")
     take(r"\bcases? of ILL\b|\bILL cases?\b", "ILL patients")
     both = apart = 0  # patients with it next to patients without it
     if ill:
