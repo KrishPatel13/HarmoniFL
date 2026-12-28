@@ -1,7 +1,7 @@
 """Federated stratified counts answered within each hospital's policy (query layer, v0).
 
 A researcher asks for a count of the cohort broken down by some attributes (age band, sex,
-outcome). Each hospital answers on its own data at the most detailed level *its* policy allows:
+outcome, one diagnosis). Each hospital answers on its own data at the most detailed level *its* policy allows:
 the age-band width is the wider of the requested width and the hospital's `min_age_band_years`.
 Every cell gets discrete Laplace noise (each patient is in exactly one cell, so the whole table costs
 `epsilon` by parallel composition) and cells below the hospital's `min_cell` are suppressed.
@@ -24,17 +24,21 @@ import duckdb
 
 from .analytics import discrete_laplace
 from .cohort import CohortSpec, cohort_sql
+from .diagnoses import DIAGNOSES
 from .ledger import Ledger
 from .policy import CountBudget, Policy, PolicyRefusal
 from .vocab import STANDARD
 
-GROUPABLE = ("age_band", "sex", "died")
+GROUPABLE = ("age_band", "sex", "died", "diagnosis")
+ANY = "any"  # any diagnosis at all, which shows how many patients a hospital records none for
 OLDEST_BAND = 90  # eICU records every age over 89 as 90, so bands beyond 90 could only show noise
 # A hospital sees only its own patients, so no answer can say who was also counted elsewhere.
 OVERLAP_WARNING = ("Combined counts are not distinct patients: someone treated at several hospitals "
                    "is counted at each of them.")
 DETAIL_WARNING = ("This table is too detailed to add up: small groups are hidden and empty ones can show noise, "
                   "so totals read from it can be far too high or too low. Use fewer groups or wider age bands.")
+DIAGNOSIS_WARNING = ("A diagnosis counts if it was recorded during the first ICU stay. Hospitals differ in how much "
+                     "they record, so a patient without a recorded diagnosis may still have had it.")
 
 
 @dataclass
@@ -44,6 +48,8 @@ class CountQuery:
     epsilon: float = 0.1
     cohort: CohortSpec = field(default_factory=CohortSpec)
     measure: str = "patient_count"
+    # Counts only patients with it, or compares them with everyone else if group_by has "diagnosis".
+    diagnosis: str | None = None
 
     @classmethod
     def from_dict(cls, spec: dict) -> "CountQuery":
@@ -79,6 +85,10 @@ class CountQuery:
             raise ValueError(f"cannot group by {sorted(bad)}; choose from {list(GROUPABLE)}")
         if len(set(self.group_by)) != len(self.group_by):
             raise ValueError("Duplicate group-by dimension")
+        if self.diagnosis is not None and self.diagnosis not in (*DIAGNOSES, ANY):
+            raise ValueError(f"Unknown diagnosis; choose from {[*DIAGNOSES, ANY]}")
+        if "diagnosis" in self.group_by and self.diagnosis is None:
+            raise ValueError("Say which diagnosis to group by")
         if (type(self.age_band_years) is not int or type(self.epsilon) not in (int, float)
                 or not math.isfinite(self.epsilon)):
             raise ValueError("Use a finite budget and integer age width")
@@ -90,6 +100,8 @@ class CountQuery:
     def to_dict(self) -> dict:
         d = asdict(self)
         d["group_by"] = list(self.group_by)
+        if self.diagnosis is None:
+            del d["diagnosis"]  # a node from before diagnoses can still read the query
         return d
 
 
@@ -113,6 +125,15 @@ def too_detailed(answers) -> bool:
     return shown < needed
 
 
+def _recorded(diagnosis: str) -> str:
+    """SQL for whether a diagnosis was recorded during the ICU stay of cohort row c."""
+    stays = "SELECT visit_detail_id FROM condition_occurrence WHERE visit_detail_id IS NOT NULL"
+    if diagnosis != ANY:
+        stays += (" AND condition_concept_id IN (SELECT concept_id FROM concept WHERE vocabulary_id = 'SNOMED' "
+                  f"AND concept_code = '{DIAGNOSES[diagnosis].snomed}')")
+    return f"c.visit_detail_id IN ({stays})"
+
+
 def _cells(con: duckdb.DuckDBPyConnection, q: CountQuery, width: int) -> dict[tuple, int]:
     # The output domain must be public. Noising only observed cells discloses
     # which categories are present, including through the suppressed-cell count.
@@ -121,17 +142,22 @@ def _cells(con: duckdb.DuckDBPyConnection, q: CountQuery, width: int) -> dict[tu
             "sex": f"CASE WHEN c.gender_concept_id = {STANDARD['gender_male'][0]} THEN 'male' "
                    "ELSE 'female_or_unknown' END",
             "died": "c.died::INT"}
+    only = ""
+    if "diagnosis" in q.group_by:
+        cols["diagnosis"] = f"({_recorded(q.diagnosis)})::INT"
+    elif q.diagnosis:
+        only = f" WHERE {_recorded(q.diagnosis)}"
     sel = [f"{cols[g]} AS {g}" for g in q.group_by]
     by = ", ".join(str(i+1) for i in range(len(sel)))
     sql = (f"SELECT {', '.join(sel + ['count(DISTINCT c.person_id) AS n'])} "
-           f"FROM ({cohort_sql(q.cohort)}) c")
+           f"FROM ({cohort_sql(q.cohort)}) c{only}")
     if by:
         sql += f" GROUP BY {by} ORDER BY {by}"
     rows = con.execute(sql).fetchall()
     observed = {tuple(r[:-1]): int(r[-1]) for r in rows}
     start = min(top, q.cohort.min_age // width * width)
     domains = {"age_band": range(start, top + 1, width),
-               "sex": ("male", "female_or_unknown"), "died": (0, 1)}
+               "sex": ("male", "female_or_unknown"), "died": (0, 1), "diagnosis": (1, 0)}
     return {key: observed.get(key, 0) for key in product(*(domains[g] for g in q.group_by))}
 
 
@@ -141,6 +167,11 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
     if budget.policy != policy:
         raise ValueError("Budget does not match hospital policy")
     q = CountQuery.from_dict(q.to_dict())  # validate even if the caller modified a query
+    if q.diagnosis:
+        policy.check_output("diagnosis_counts")
+        tables = {name for name, in con.execute("SELECT table_name FROM information_schema.tables").fetchall()}
+        if "condition_occurrence" not in tables:
+            raise PolicyRefusal(policy.hospital_id, "no_diagnoses", "the hospital's database holds no diagnoses")
     budget.spend(q.epsilon)  # checks participation, 'counts' output and the remaining budget
     width = max(q.age_band_years, policy.min_age_band_years) if "age_band" in q.group_by else None
     reason = None
@@ -149,6 +180,7 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
                   else f"widened from {q.age_band_years} to the hospital's minimum of {width} years")
     cells = []
     suppressed = 0
+    recorded = f"{DIAGNOSES[q.diagnosis].label if q.diagnosis in DIAGNOSES else 'diagnosis'} recorded"
     for key, n in _cells(con, q, width or 1).items():
         noisy = n + discrete_laplace(q.epsilon, rng)
         label = dict(zip(q.group_by, key))
@@ -156,6 +188,8 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
             lo = int(label["age_band"])
             label["age_band"] = (f"{lo}+" if lo == _last_band(width) else str(lo) if width == 1
                                  else f"{lo}-{lo + width - 1}")
+        if "diagnosis" in label:
+            label["diagnosis"] = recorded if label["diagnosis"] else f"no {recorded}"
         if noisy < policy.min_cell:
             suppressed += 1
             continue
@@ -167,6 +201,8 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
             detail, why = ("exact_year" if width == 1 else "band"), reason
         elif key == "sex":
             why = "male versus female or unknown"
+        elif key == "diagnosis":
+            why = "recorded in the first ICU stay or not"
         dimensions[key] = {"level": detail if cells else "suppressed", "reason": why}
     if not cells:
         reason = "no noisy cell reached the hospital minimum"
@@ -218,4 +254,5 @@ def federated_counts(dbs: dict[str, str], q: CountQuery, policies: dict[str, Pol
                 for w, t in by_width.items()}
     return {"query": q.to_dict(), "per_hospital": answers, "combined_by_age_band_width": combined,
             "overlap_warning": OVERLAP_WARNING if len(answers) > 1 else None,
-            "detail_warning": DETAIL_WARNING if too_detailed(answers.values()) else None, "refusals": refusals}
+            "detail_warning": DETAIL_WARNING if too_detailed(answers.values()) else None,
+            "diagnosis_warning": DIAGNOSIS_WARNING if q.diagnosis else None, "refusals": refusals}

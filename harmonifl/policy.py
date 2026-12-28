@@ -17,8 +17,11 @@ Policy v0 fields (all optional; defaults are the project's current hard-coded be
     max_training_epsilon     float  largest per-run epsilon accepted for training (null = any)
     min_secagg_k             int    smallest secure-aggregation group this hospital joins
     min_age_band_years       int    narrowest age band a query answer may use (1 = exact ages)
-    allowed_outputs          list   kinds of release allowed: dq_summary, counts, stats,
-                                    masked_updates, model
+    allowed_outputs          list   kinds of release allowed: dq_summary, counts,
+                                    diagnosis_counts, stats, masked_updates, model
+
+A count that uses a diagnosis needs both `counts` and `diagnosis_counts`. A policy file written before
+`diagnosis_counts` existed doesn't list it, so that hospital refuses such counts until it adds it.
 """
 from __future__ import annotations
 
@@ -28,7 +31,7 @@ import json
 import pathlib
 from dataclasses import asdict, dataclass, field, fields
 
-OUTPUT_KINDS = ("dq_summary", "counts", "stats", "masked_updates", "model")
+OUTPUT_KINDS = ("dq_summary", "counts", "diagnosis_counts", "stats", "masked_updates", "model")
 
 
 class PolicyRefusal(Exception):
