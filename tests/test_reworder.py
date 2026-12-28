@@ -28,6 +28,12 @@ How many ICU patients passed away? => How many patients died?
 How many folks in the ICU died? => How many patients in the ICU died?
 How many patients whose expire flag is 1 are men? => How many men died?
 How many attendees are there in 20-year age brackets => How many patients are there by 20-year age bands?
+How many folks with sepsis passed away? => How many patients with sepsis died?
+How many sepsis sufferers were there? => How many patients had sepsis?
+What portion of the men had a stroke? => What share of men had a stroke?
+Are folks without diabetes likelier to pull through? => Compare the number of patients who survived with and without diabetes.
+What is the fatality rate among patients with shock? => What share of patients with shock died?
+Draw the age profile of stroke patients => How many patients with a stroke are there by age?
 """
 CHANGES = """
 How many folks over 65 survived? => How many patients 65 or older survived?          the limit moved by a year
@@ -45,8 +51,14 @@ What share of folks are 65 or older? => What share of patients aged 65 or older 
 % of folks 50 and up? => How many patients are 50 or older?                          nobody left to compare with
 How many folks passed away in the ICU? => How many patients died?                    the data has deaths in hospital
 What was the number of ICU fatalities? => How many patients died?                    the data has deaths in hospital
-How many folks had sepsis? => How many patients had sepsis?                          the rules can't read it
-How many folks had sepsis? => ask: sepsis                                            the model says to ask
+How many folks had epilepsy? => How many patients had epilepsy?                      the rules can't read it
+How many folks had epilepsy? => ask: epilepsy                                        the model says to ask
+How many folks with sepsis passed away? => How many patients died?                   the diagnosis is gone
+How many folks with sepsis passed away? => How many patients with shock died?        another diagnosis
+How many folks with cirrhosis passed away? => How many patients with liver disease died?  the model chose one itself
+How many folks without sepsis passed away? => How many patients with sepsis died?    the wrong patients
+What share of the folks had sepsis? => How many patients had sepsis?                 nobody left to compare with
+How many folks with sepsis and shock passed away? => How many patients with sepsis died?  one diagnosis is gone
 """
 TIME = """minute hours day nights overnight weeks weekend months stayed hospitalized hospitalised length los longer during
 before after within until since""".split()
@@ -93,9 +105,10 @@ def test_no_swapped_question_loses_the_answer(monkeypatch):
     frames = ["How many {0} {1} are there {3}?", "How many {0} {1} died {3}?", "What share of {0} {1} died {3}?",
               "What share of {0} are {1}?", "What share of deaths were in {0} {1}?", "What share of {0} {1} are women?",
               "Compare the number of {0} who died {1} and {2} {3}.", "How many {0} {1} and {0} {2} survived?"]
-    limits = {"": "", "over 60": "60 or younger", "60 or older": "under 60", "under 60": "60 or older", "aged 40 to 59": "over 59"}
+    limits = {"": "", "over 60": "60 or younger", "60 or older": "under 60", "under 60": "60 or older", "aged 40 to 59": "over 59",
+              "with sepsis": "without sepsis", "with shock": "with sepsis", "without sepsis": "with sepsis"}
     asked = {" ".join(frame.format(who, limit, other, by).split()) for frame in frames for who in ("patients", "men")
-             for limit, other in limits.items() for by in ("", "by sex", "by age", "by 10-year age bands")}
+             for limit, other in limits.items() for by in ("", "by sex", "by age", "by 10-year age bands", "by sepsis")}
     tables = {q: table for q in asked if (table := score["proposed"](suggest(q, Policy())))}
     accepted = 0
     for question, wanted in tables.items():
@@ -119,15 +132,19 @@ def test_asks_when_an_unknown_word_is_a_condition():
     question = "How many gentlemen over 60 died?"
     assert with_model(wording, "men")(question) is None and with_model("How many men over 60 died?", "men")(question)
     # Every word is known here. Only the way of asking for a number is missing, so no kind is needed.
-    question = "What is the survival among the over-75s?"
+    question = "Do patients over 75 survive?"
     reword = with_model("What share of patients over 75 survived?", "other")
     assert reword(question) and not reword.model.checked
     assert with_model("What share of patients over 80 survived?")(question) is None
 
 
 @pytest.mark.parametrize("question", [f"How many folks {word} passed away?" for word in TIME] + [
-    "How many folks stayed in hospital for more than 3 days?", "How many ICU deaths were there among folks over 80?"])
-def test_the_model_never_sees_a_question_about_time_or_deaths_in_the_icu(question):
+    "How many folks stayed in hospital for more than 3 days?", "How many ICU deaths were there among folks over 80?",
+    "How many folks had severe sepsis?", "How many folks had septic shock?", "How many folks have a history of stroke?",
+    "How many folks were admitted with pneumonia?", "How many patients admitted with pneumonia passed away?",
+    "How many patients treated for diabetes passed away?",
+    "How many patients died of sepsis?", "How many folks succumbed to sepsis?", "How many strokes were there?"])
+def test_the_model_never_sees_a_question_about_time_icu_deaths_or_a_narrower_diagnosis(question):
     reword = with_model("How many patients are there?")
     assert suggest(question, Policy(), reword=reword)["decision"] == "clarify"
     assert not reword.model.asked
@@ -151,8 +168,8 @@ def test_the_model_is_used_only_when_the_rules_need_it_and_the_budget_allows():
 
 
 def test_a_question_nobody_understood_names_the_words():
-    plan = suggest("How many patients had sepsis and died?", Policy())
-    assert plan["decision"] == "clarify" and plan["reason"].startswith("Not understood: sepsis. ")
+    plan = suggest("How many patients had epilepsy and died?", Policy())
+    assert plan["decision"] == "clarify" and plan["reason"].startswith("Not understood: epilepsy. ")
 
 
 def test_one_wording_for_every_hospital(tmp_path, monkeypatch, capsys):
