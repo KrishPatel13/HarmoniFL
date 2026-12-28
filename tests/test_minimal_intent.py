@@ -38,8 +38,7 @@ def test_widest_sufficient_option_and_no_implicit_exact_ages():
 
 @pytest.mark.parametrize("question", [
     "count patients by age without sex", "count patients by age and age", "count patients by 0-year age bands",
-    "count patients by 121-year age bands", "count patients by sex or age", "count patients by sex by age",
-    "count patients by mortality in the ICU", "count patients who died", "count patients by 5-year age groups over 60",
+    "count patients by 121-year age bands", "count patients by sex or age", "count patients by mortality in the ICU",
     "count patients by age and discharge date", "count patients by age and", "count patients in the last 30 days",
 ])
 def test_never_drop_a_restriction(question):

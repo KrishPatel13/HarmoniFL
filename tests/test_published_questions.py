@@ -1,0 +1,64 @@
+"""The published questions get their answers from reference queries, and the model's words are checked by code."""
+import pathlib
+from runpy import run_path
+
+import pytest
+
+from harmonifl.policy import Policy
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+_draw = run_path(str(ROOT / "scripts/published_questions.py"))
+_model = run_path(str(ROOT / "scripts/score_local_model.py"))
+answer, kind, copied, from_copy, from_line = _draw["answer"], _draw["kind"], *(
+    _model[name] for name in ("copied", "from_copy", "from_line"))
+COUNT = 'SELECT COUNT ( DISTINCT DEMOGRAPHIC."SUBJECT_ID" ) FROM DEMOGRAPHIC WHERE DEMOGRAPHIC.'
+
+
+@pytest.mark.parametrize("where,wanted,why", [
+    ('"GENDER" = "F" AND DEMOGRAPHIC."AGE" < "43"', "age 43, sex", None),
+    ('"EXPIRE_FLAG" = "1"', "died", None),
+    ('"AGE" < "43" AND DEMOGRAPHIC."DAYS_STAY" > "6"', "ask", "hospital stay"),
+    ('"AGE" >= "43"', "ask", None),             # a comparison the rule doesn't know is left out, not guessed
+    ('"INSURANCE" = "Private"', "ask", "other patient details"),
+    ('"NAME" = "Somebody"', "ask", None),       # about one patient, so it is left out
+])
+def test_answers_follow_from_the_reference_query(where, wanted, why):
+    assert answer(COUNT + where) == wanted and kind(COUNT + where) == why
+
+
+def test_question_files_are_complete():
+    score = run_path(str(ROOT / "scripts/score_preview.py"))
+    sizes = {}
+    for name in ("build.txt", "test.txt"):
+        questions = score["read_questions"](ROOT / "docs/questions" / name, Policy())
+        sizes[name] = len(questions), sum(wanted is not None for _, _, wanted in questions)
+    assert sizes == {"build.txt": (103, 43), "test.txt": (161, 14)}
+
+
+QUESTION = "How many women under 50 survived?"
+
+
+@pytest.mark.parametrize("question,reply,table", [
+    (QUESTION, copied(split=["sex", "death"], age=["under 50"]), "age 50, sex, died"),
+    (QUESTION, copied(split=["sex", "death"], age=["under 50"], other=["married"]), None),
+    (QUESTION, copied(split=["sex", "death"]), None),                        # 50 is unexplained
+    (QUESTION, copied(split=["sex", "death"], age=["under 60"]), None),      # 60 was never asked for
+    (QUESTION, copied(split=["sex"], age=["under 50"]), "age 50, sex, died"),  # the code adds the missed split
+    (QUESTION, copied(split=["sex", "death", "ward"], age=["under 50"]), None),
+    (QUESTION, copied(count=False, split=["sex", "death"], age=["under 50"]), None),
+    (QUESTION, "I can't help with that.", None),
+    ("How many patients stayed over 3 days?", copied(icu_time="over 3 days"), None),  # in the ICU or in hospital?
+    ("How many patients were in the ICU over 3 days?", copied(icu_time="over 3 days"), "stay 72"),
+    ("How many patients died in the ICU?", copied(split=["death"]), None),   # the data has deaths in hospital
+])
+def test_code_checks_what_the_model_copied_out(question, reply, table):
+    got = from_copy(question, reply, Policy())
+    assert (str(got) if got else None) == table
+
+
+def test_a_reply_that_is_not_an_answer_counts_as_asking():
+    assert str(from_line("age 50, sex\nBecause...", Policy())) == "age 50, sex"
+    assert str(from_line("died, sex male, total", Policy())) == "sex, died"
+    assert str(from_line("age", Policy())) == "age 10"  # the preview's own default width
+    assert all(from_line(reply, Policy()) is None for reply in
+               ("ask", "", "age 3", "The answer is 12", "ask, died", "age 58, diagnosis abscess"))
