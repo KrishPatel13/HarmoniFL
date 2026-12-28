@@ -46,14 +46,14 @@ def test_question_files_are_complete():
     sizes = {}
     for name in ("build.txt", "test.txt", "practice.txt", "conditions-build.txt", "conditions-test.txt",
                  "staff-test.txt", "papers-test.txt", "fresh-test.txt", "diagnoses-build.txt", "diagnoses-test.txt",
-                 "papers-diagnoses-test.txt", "mimicsql-diagnoses-test.txt"):
+                 "diagnoses-test-2.txt", "papers-diagnoses-test.txt", "mimicsql-diagnoses-test.txt"):
         questions = score["read_questions"](ROOT / "docs/questions" / name, Policy())
         sizes[name] = len(questions), sum(wanted is not None for _, _, wanted in questions)
     assert sizes == {"build.txt": (103, 43), "test.txt": (161, 16), "practice.txt": (188, 89),
                      "conditions-build.txt": (80, 6), "conditions-test.txt": (80, 2), "staff-test.txt": (501, 0),
                      "papers-test.txt": (138, 1), "fresh-test.txt": (60, 45), "diagnoses-build.txt": (66, 32),
-                     "diagnoses-test.txt": (60, 44), "papers-diagnoses-test.txt": (66, 1),
-                     "mimicsql-diagnoses-test.txt": (150, 0)}
+                     "diagnoses-test.txt": (60, 44), "diagnoses-test-2.txt": (60, 44),
+                     "papers-diagnoses-test.txt": (66, 1), "mimicsql-diagnoses-test.txt": (150, 0)}
 
 
 def test_staff_questions_need_more_than_age_sex_and_death():
