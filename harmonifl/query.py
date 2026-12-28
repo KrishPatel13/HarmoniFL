@@ -29,6 +29,12 @@ from .policy import CountBudget, Policy, PolicyRefusal
 from .vocab import STANDARD
 
 GROUPABLE = ("age_band", "sex", "died")
+OLDEST_BAND = 90  # eICU records every age over 89 as 90, so bands beyond 90 could only show noise
+# A hospital sees only its own patients, so no answer can say who was also counted elsewhere.
+OVERLAP_WARNING = ("Combined counts are not distinct patients: someone treated at several hospitals "
+                   "is counted at each of them.")
+DETAIL_WARNING = ("This table is too detailed to add up: small groups are hidden and empty ones can show noise, "
+                  "so totals read from it can be far too high or too low. Use fewer groups or wider age bands.")
 
 
 @dataclass
@@ -87,10 +93,30 @@ class CountQuery:
         return d
 
 
+def _last_band(width: int) -> int:
+    """Where the last age band starts. It is open-ended."""
+    return OLDEST_BAND // width * width
+
+
+def too_detailed(answers) -> bool:
+    """Do the cells hold too few patients to be added up? Uses only what the hospitals released.
+
+    Counts below min_cell are hidden, and noise of about 1/epsilon can lift an empty cell above it. Both
+    matter less the more patients a cell holds. docs/results/count-detail.md shows why the limit is 3 times.
+    """
+    shown = needed = 0
+    for a in answers:
+        cells = len(a["cells"]) + a["suppressed_cells"]
+        if cells > 1:  # a single total cannot be less detailed
+            shown += sum(c["count"] for c in a["cells"])
+            needed += 3 * max(a["min_cell"], 1 / a["epsilon"]) * cells
+    return shown < needed
+
+
 def _cells(con: duckdb.DuckDBPyConnection, q: CountQuery, width: int) -> dict[tuple, int]:
     # The output domain must be public. Noising only observed cells discloses
     # which categories are present, including through the suppressed-cell count.
-    top = ((120 + width - 1) // width) * width
+    top = _last_band(width)
     cols = {"age_band": f"least(floor(c.age / {width}) * {width}, {top})",
             "sex": f"CASE WHEN c.gender_concept_id = {STANDARD['gender_male'][0]} THEN 'male' "
                    "ELSE 'female_or_unknown' END",
@@ -128,7 +154,7 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
         label = dict(zip(q.group_by, key))
         if "age_band" in label:
             lo = int(label["age_band"])
-            label["age_band"] = (f"{lo}+" if lo >= 120 else str(lo) if width == 1
+            label["age_band"] = (f"{lo}+" if lo == _last_band(width) else str(lo) if width == 1
                                  else f"{lo}-{lo + width - 1}")
         if noisy < policy.min_cell:
             suppressed += 1
@@ -147,10 +173,11 @@ def answer(con: duckdb.DuckDBPyConnection, q: CountQuery, policy: Policy, budget
     elif not q.group_by:
         reason = "a total answers the request"
     level = "suppressed" if not cells else ("total" if not q.group_by else "stratified")
-    return {"hospital": policy.hospital_id, "age_band_years": width, "level_reason": reason or "as requested",
-            "output_level": level, "dimensions": dimensions, "measure": q.measure,
-            "suppression_rule": "withhold each noisy count below min_cell",
-            "cells": cells, "suppressed_cells": suppressed, "epsilon": q.epsilon, "min_cell": policy.min_cell}
+    out = {"hospital": policy.hospital_id, "age_band_years": width, "level_reason": reason or "as requested",
+           "output_level": level, "dimensions": dimensions, "measure": q.measure,
+           "suppression_rule": "withhold each noisy count below min_cell",
+           "cells": cells, "suppressed_cells": suppressed, "epsilon": q.epsilon, "min_cell": policy.min_cell}
+    return {**out, "too_detailed": too_detailed([out])}
 
 
 def federated_counts(dbs: dict[str, str], q: CountQuery, policies: dict[str, Policy],
@@ -162,6 +189,9 @@ def federated_counts(dbs: dict[str, str], q: CountQuery, policies: dict[str, Pol
 
     Cells are added only where hospitals used the same age-band width; hospitals that had to
     answer more coarsely are reported separately rather than forced onto a finer grid.
+
+    A patient treated at several hospitals is counted at each of them. When more than one hospital
+    answers, `overlap_warning` says that the combined cells are not distinct patients.
     """
     answers, refusals = {}, []
     for hid, db in sorted(dbs.items()):
@@ -187,4 +217,5 @@ def federated_counts(dbs: dict[str, str], q: CountQuery, policies: dict[str, Pol
                                                      for k, v in sorted(t.items(), key=lambda kv: str(kv[0]))]
                 for w, t in by_width.items()}
     return {"query": q.to_dict(), "per_hospital": answers, "combined_by_age_band_width": combined,
-            "refusals": refusals}
+            "overlap_warning": OVERLAP_WARNING if len(answers) > 1 else None,
+            "detail_warning": DETAIL_WARNING if too_detailed(answers.values()) else None, "refusals": refusals}

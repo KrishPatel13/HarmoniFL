@@ -62,6 +62,12 @@ Each hospital:
 
 The coordinator adds cells only between hospitals that answered at the same age-band width and reports the others separately, plus any refusals.
 
+**Combined counts are not distinct patients.** Someone treated at several hospitals is counted at each of them, and the query cannot correct for it, because each hospital sees only its own records. When more than one hospital answers, the result says so in `overlap_warning`. Real hospital networks have the same problem ([Weber 2013](https://doi.org/10.1136/amiajnl-2012-001299)). `harmonifl crosssite-check` counts the eICU patients with stays at more than one hospital.
+
+**Detailed tables can't be added up.** An empty cell can show noise as patients, and a small group can be hidden, so totals read from a table with many small cells can be far off in either direction. On 22 synthetic hospitals with 837 deaths, a table split only by outcome shows 835 on average at ε = 0.1. 5-year ages by sex and outcome shows 2,887, and only 8 at ε = 1 ([results](results/count-detail.md)). When the cells hold too few patients on average, `detail_warning` says so for the combined table and `too_detailed` for each hospital. The remedy is to ask for less detail.
+
+The last age band is open-ended and starts at 90, or at the last multiple of the band width before it (80 for 20-year bands). eICU records every age over 89 as 90, so later bands could only show noise.
+
 ## How Topics 1 and 2 build on this
 
 - **Topic 1 (Krish, issue #15):** the query itself uses the requested detail or the policy minimum. The [count preview](count-preview.md) reads a researcher's question and proposes *the least detailed table that still answers it*, e.g. two age bands split at 65 to compare patients under 65 with everyone older. 10-year bands would not do, because 60-69 mixes the two groups. We scored it on [questions that other people wrote](results/count-preview.md).
@@ -69,4 +75,4 @@ The coordinator adds cells only between hospitals that answered at the same age-
 
 ## Tests
 
-`tests/test_policy_query.py`: validation and hashing, training refusals, the count budget surviving restarts, strictest-wins settings, suite filtering, policy-aware feasibility counts, age-band widening with suppression, and fresh noise for every query answer and feasibility count.
+`tests/test_policy_query.py`: validation and hashing, training refusals, the count budget surviving restarts, strictest-wins settings, suite filtering, policy-aware feasibility counts, age-band widening with suppression, the warnings on combined counts, and fresh noise for every query answer and feasibility count. `tests/test_query_contract.py`: the last age band and the limit behind `too_detailed`.
