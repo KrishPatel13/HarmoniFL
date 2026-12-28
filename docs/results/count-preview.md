@@ -12,7 +12,7 @@ The [count preview](../count-preview.md) turns a question into the least detaile
 - The rules gave no wrong table on any of the 264 questions. They read 50 of the 57 our data can answer and asked about the other 7.
 - The 4B model alone answered 12 of the 14 unseen questions our data can answer, against 8 for the rules, with no wrong table on that list. All four extra questions use one phrase, such as "death status is 0". On the building list it gave 6 wrong tables.
 - With checks, neither model gave a wrong table, but neither read a question that the rules had missed.
-- Rules, then rewording, reads more ways of asking than the rules, but it isn't as safe. On 581 unseen questions that our data can't answer, it gave 5 wrong tables. The rules gave 1, and the 4B model alone gave 11.
+- Rules, then rewording, reads more ways of asking than the rules, but it isn't as safe. On 45 new questions it answered 33, against 11 for the rules and 34 for the 4B model alone. On all 779 unseen questions it gave 6 wrong tables, against 2 for the rules and 21 for the model alone.
 
 **The tables are small.** The ones the rules propose have 4 cells per hospital on average. The most detailed table the default policy allows has 64.
 
@@ -66,17 +66,24 @@ We built this after the comparison above, for the questions the rules can't read
 | Missing conditions, for building | 0 of 80 | 0 wrong | 2 wrong | 1 wrong |
 | **Missing conditions, unseen** | 0 of 80 | 0 wrong | 5 wrong | 2 wrong |
 | **From hospital staff, unseen** | 0 of 501 | 1 wrong | 6 wrong | 3 wrong |
+| **Paper titles, unseen** | 1 of 138 | 0, 0 wrong | 1, 1 wrong | 1, 0 wrong |
+| **New questions, unseen** | 45 of 60 | 11, 1 wrong | 34, 9 wrong | 33, 1 wrong |
 
 The first number in a cell counts the questions that got their answer, with the right or too much detail. The second counts the wrong tables. The [questions page](../questions/README.md) describes the lists.
 
-**Only the last two rows are tests.** We had seen the published lists by then, and an AI assistant wrote the practice and conditions lists while building this. We ran each of the last two lists once, after the code and prompts were committed in `515c385`, and didn't change either afterwards. Both lists hold only questions our data can't answer. So they show how often the preview gives a wrong table, but not how many real questions it answers. That is still unknown.
+**Only the last four rows are tests.** We had seen the published lists by then, and an AI assistant wrote the practice and conditions lists while building this. We ran each of the last four lists once, after the code and prompts were committed in `515c385`, and changed neither in between.
 
-**Rewording is less safe than the rules alone:**
+**Rewording answers three times as many questions as the rules.** Of the 45 new questions our data can answer, it answered 33 and the rules 11. It sent 11 back, and 6 of those mention a length of time or a hospital stay, so the model never saw them. The assistant that worded these questions had helped build the preview, so people may well ask in ways it handles worse.
 
-- **Missing conditions:** 2 wrong tables. Both read "recovered fully" as "survived".
-- **Hospital staff:** 3 wrong tables, all for questions about patients who are in hospital now, which our data doesn't record. In two of them the model dropped that condition, as in "How many current patients are there?" The rules gave the third one themselves: "How many patients are there in their 40s?" had already lost the word "current" when it was reworded for the dataset.
+**It is less safe than the rules, and safer than the model alone.** These are its 6 wrong tables:
+
+- **Missing conditions (2):** both read "recovered fully" as "survived".
+- **Hospital staff (3):** all are about patients who are in hospital now, which our data doesn't record. In two of them the model dropped that condition, as in "How many current patients are there?" The rules gave the third one themselves: "How many patients are there in their 40s?" had already lost the word "current" when it was reworded for the dataset.
+- **New questions (1):** the rules read "% of patients 50 and up?" as a count of those patients, without the others to compare with.
 
 So the rules stay the default, and a researcher who turns the rewording on has to check the new wording.
+
+**Most real questions need facts our data doesn't have.** It can answer none of the 501 questions from hospital staff and 1 of the 138 paper titles. The others need a diagnosis, a treatment, a date, an admission decision or advice.
 
 What stops a wrong table:
 
@@ -88,7 +95,8 @@ What stops a wrong table:
 
 ## What to try next
 
-**Score questions that a researcher writes without seeing the rules.** [count-questions.txt](../count-questions.txt) is the file for them. This is the only fair test of how many questions the rewording can answer, because we have now seen every other list.
+- **Give the count query more facts**, such as the diagnosis. Better reading can't help with questions the data can't answer.
+- **Score questions that researchers write without seeing the rules.** [count-questions.txt](../count-questions.txt) is the file for them. An AI assistant worded the new questions above, so they can't replace this.
 
 ## Limits
 
@@ -96,7 +104,7 @@ What stops a wrong table:
 - The unseen list is easier for the models. Only 7 of its questions mention time in hospital, and each of those also has another condition the data lacks. On the building list, time in hospital was often the only problem.
 - The right answers come from each question's reference query by a rule, not from a researcher.
 - Both sources are public, so the models may have seen the questions during training.
-- An AI assistant wrote the practice and conditions lists. They show weak spots, not how researchers ask.
+- An AI assistant wrote the practice, conditions and new questions. They show weak spots, not how researchers ask.
 - In the rewording, the last check depends on the model. If it takes an unknown condition for a word about death or patients, the preview shows a wrong table, and only the researcher can notice it in the new wording.
 - We tried two small models with one style of prompt, and only the 4B model for the rewording. A larger model may do better.
 - Nobody has tested the preview with hospital data analysts.

@@ -30,11 +30,13 @@ def test_answers_follow_from_the_reference_query(where, wanted, why):
 def test_question_files_are_complete():
     score = run_path(str(ROOT / "scripts/score_preview.py"))
     sizes = {}
-    for name in ("build.txt", "test.txt", "practice.txt", "conditions-build.txt", "conditions-test.txt", "staff-test.txt"):
+    for name in ("build.txt", "test.txt", "practice.txt", "conditions-build.txt", "conditions-test.txt",
+                 "staff-test.txt", "papers-test.txt", "fresh-test.txt"):
         questions = score["read_questions"](ROOT / "docs/questions" / name, Policy())
         sizes[name] = len(questions), sum(wanted is not None for _, _, wanted in questions)
     assert sizes == {"build.txt": (103, 43), "test.txt": (161, 14), "practice.txt": (188, 88),
-                     "conditions-build.txt": (80, 0), "conditions-test.txt": (80, 0), "staff-test.txt": (501, 0)}
+                     "conditions-build.txt": (80, 0), "conditions-test.txt": (80, 0), "staff-test.txt": (501, 0),
+                     "papers-test.txt": (138, 1), "fresh-test.txt": (60, 45)}
 
 
 def test_staff_questions_need_more_than_age_sex_and_death():
