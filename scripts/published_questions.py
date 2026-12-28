@@ -23,6 +23,9 @@ SEED, EACH = 792, 15
 COUNT = re.compile(r'SELECT COUNT \( DISTINCT DEMOGRAPHIC\."SUBJECT_ID" \) FROM DEMOGRAPHIC WHERE (.*)')
 CONDITION = re.compile(r'DEMOGRAPHIC\."(\w+)" (<|=) "(\d+|[MF])"')
 PARTS = {("AGE", "<"): "age", ("GENDER", "="): "sex", ("EXPIRE_FLAG", "="): "died"}
+# The only OMOP questions that need no more than one of our diagnoses
+OMOP_ANSWERS = {"How many patients younger than 40 suffered from hypertension?": "with hypertension, age 40",
+                "What is the prevalence of people with heart failure?": "heart failure"}
 
 
 def answer(sql):
@@ -114,7 +117,7 @@ def draw(folder):
     return {"build.txt": [("MIMICSQL, the data can answer", answerable), *build],
             "test.txt": [("MIMICSQL, older wording, the data can answer", older), *test,
                          ("OMOP epidemiology set, needs a diagnosis, drug or procedure",
-                          [(q, "ask") for q in omop_questions(folder)])],
+                          [(q, OMOP_ANSWERS.get(q, "ask")) for q in omop_questions(folder)])],
             "staff-test.txt": [("EHRSQL, needs a diagnosis, a drug, a date, a cost or similar",
                                 [(q, "ask") for q in staff_questions(folder)])]}
 

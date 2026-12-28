@@ -34,8 +34,8 @@ def test_question_files_are_complete():
                  "staff-test.txt", "papers-test.txt", "fresh-test.txt"):
         questions = score["read_questions"](ROOT / "docs/questions" / name, Policy())
         sizes[name] = len(questions), sum(wanted is not None for _, _, wanted in questions)
-    assert sizes == {"build.txt": (103, 43), "test.txt": (161, 14), "practice.txt": (188, 88),
-                     "conditions-build.txt": (80, 0), "conditions-test.txt": (80, 0), "staff-test.txt": (501, 0),
+    assert sizes == {"build.txt": (103, 43), "test.txt": (161, 16), "practice.txt": (188, 89),
+                     "conditions-build.txt": (80, 6), "conditions-test.txt": (80, 2), "staff-test.txt": (501, 0),
                      "papers-test.txt": (138, 1), "fresh-test.txt": (60, 45)}
 
 

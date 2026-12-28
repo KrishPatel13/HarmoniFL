@@ -78,7 +78,7 @@ How many patients with hypertension or anemia have cancer? => ask
 How many patients in age between 18 and 35 have anemia? => ask
 How many patients in age between 18 and 35 or in age between 40 and 75 have anemia? => ask
 How many patients younger than 20 or older than 40 suffered from hypertension? => ask
-How many patients younger than 40 suffered from hypertension? => ask
+How many patients younger than 40 suffered from hypertension? => with hypertension, age 40
 How many patients older than 16 years old have been affected by anemia? => ask
 How many male patients took venlafaxine for 1 year? => ask
 How many hispanic women suffer from anemia? => ask
@@ -155,7 +155,7 @@ What is the adherence rate for sertraline in patients diagnosed with major depre
 For patients who have undergone gastric bypass surgery, what is the rate of developing hyperglicemia within two years post-surgery? => ask
 What is the prevalence of endometriosis in 2010? => ask
 What is the prevalence of endometriosis? => ask
-What is the prevalence of people with heart failure? => ask
+What is the prevalence of people with heart failure? => heart failure
 What is the prevalence of atopic dermatitis in adults (>18) => ask
 What is the prevalence of prostate cancer? => ask
 Let us define moderate to severe atopic dermatitis as having been prescribed at least 2 of the following drugs: tacrolimus, pimecrolimus, clobetasone, hydrocortisone, crisaborole, ruxolitinib, cyclosporine, triamcinolone, dupilumab, tofacitinib, baricitinib, upadacitinib, methylprednisolone, triamcinolone acetonide, clobetasol propionate, dexamethasone. What is the prevalence of moderate to severe atopic dermatitis patients >=16 years old? => ask

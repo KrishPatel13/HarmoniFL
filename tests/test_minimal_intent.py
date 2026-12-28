@@ -20,7 +20,7 @@ def test_minimum_grouping(prefix, suffix, dims):
     plan = suggest(prefix + suffix + "?", Policy())
     assert plan["decision"] == "preview" and plan["requires_confirmation"]
     assert plan["query"]["group_by"] == dims
-    assert set(plan["omitted_dimensions"]) == {"age_band", "sex", "died"} - set(dims)
+    assert set(plan["omitted_dimensions"]) == {"age_band", "sex", "died", "diagnosis"} - set(dims)
 
 
 def test_widest_sufficient_option_and_no_implicit_exact_ages():

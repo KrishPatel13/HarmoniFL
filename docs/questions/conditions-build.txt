@@ -1,5 +1,6 @@
 # For building the preview: 80 questions about 40 conditions the data doesn't have.
-# An AI assistant chose the conditions, and a script put each one into two sentences. The right response is always to ask.
+# An AI assistant chose the conditions, and a script put each one into two sentences. The right response was always to
+# ask, until the data got diagnoses.
 # The format is explained in ../count-questions.txt.
 
 How many students over 60 died? => ask
@@ -30,8 +31,8 @@ How many unconscious patients were there? => ask
 How many unconscious patients over 60 died? => ask
 How many unemployed patients over 60 died? => ask
 What is the death rate of unemployed women? => ask
-What is the death rate of septic women? => ask
-How many septic patients were there? => ask
+What is the death rate of septic women? => with sepsis, sex, died
+How many septic patients were there? => with sepsis
 How many rural patients were there? => ask
 How many rural patients over 60 died? => ask
 How many vaccinated patients over 60 died? => ask
@@ -66,16 +67,16 @@ How many patients over 60 got antibiotics? => ask
 How many women got antibiotics? => ask
 How many women got worse? => ask
 Did more men than women get worse? => ask
-Did more men than women have a stroke? => ask
-How many patients over 60 had a stroke? => ask
+Did more men than women have a stroke? => with stroke, sex
+How many patients over 60 had a stroke? => with stroke, from 61
 How many patients over 60 needed oxygen? => ask
 How many women needed oxygen? => ask
 How many women were on steroids? => ask
 Did more men than women take steroids? => ask
 Did more men than women go to a nursing home? => ask
 How many patients over 60 went to a nursing home? => ask
-How many patients over 60 had heart failure? => ask
-How many women had heart failure? => ask
+How many patients over 60 had heart failure? => with heart failure, from 61
+How many women had heart failure? => with heart failure, sex
 How many women fell out of bed? => ask
 Did more men than women fall out of bed? => ask
 Did more men than women have a seizure? => ask

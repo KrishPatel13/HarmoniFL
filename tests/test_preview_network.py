@@ -5,7 +5,7 @@ import pytest
 from harmonifl import cli
 from harmonifl.intent import network_preview
 from harmonifl.ledger import Ledger
-from harmonifl.policy import CountBudget, Policy
+from harmonifl.policy import OUTPUT_KINDS, CountBudget, Policy
 
 
 def registry(tmp_path):
@@ -42,6 +42,16 @@ def test_network_preview_without_opening_a_database_or_charging(tmp_path, capsys
     assert network_preview("count patients", net)["decision"] == "refuse"
     with pytest.raises(FileNotFoundError):
         network_preview("count patients", net, ledger_path=tmp_path / "missing")
+
+
+def test_only_hospitals_that_allow_counts_by_diagnosis_are_asked(tmp_path):
+    net = registry(tmp_path)
+    kinds = [kind for kind in OUTPUT_KINDS if kind != "diagnosis_counts"]
+    Policy(hospital_id="3", min_age_band_years=20, allowed_outputs=kinds).save(net / "policies" / "3.json")
+    plan = network_preview("How many patients with sepsis died by age group?", net)
+    assert plan["query"]["diagnosis"] == "sepsis" and plan["query"]["age_band_years"] == 10
+    assert plan["eligible_sites"] == 2 and plan["refusals"] == {"3": "allowed_outputs"}
+    assert network_preview("How many patients died?", net)["eligible_sites"] == 3
 
 
 def test_cli_and_suite_share_budget_but_other_hospitals_do_not(tmp_path):

@@ -17,7 +17,7 @@ def test_preview(text, groups):
 
 
 def test_unsupported_filters_and_refusals():
-    for text in ("How many diabetic patients?", "Patients aged 65+", "How many patients returned in 30 days?",
+    for text in ("How many epileptic patients?", "Patients aged 65+", "How many patients returned in 30 days?",
                  "Count patients by", "Count patients by ethnicity", "Give names"):
         assert suggest(text, Policy())["decision"] == "clarify"
     assert suggest("count patients", Policy(participate=False))["decision"] == "refuse"
