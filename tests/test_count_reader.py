@@ -51,6 +51,14 @@ What proportion of deaths were in people over 80? => age 81, died
 How many patients stayed in the ICU for more than three days? => stay 72
 How many patients had a first ICU stay of at least 48 hours and died? => stay 48, died
 How many women spent at least one week in the ICU? => stay 168, sex
+How many patients are no older than 45? => age 46
+How many men are not over 65? => age 66, sex
+How many patients no younger than 70 died? => from 70, died
+What share of patients not younger than 70 died? => from 70, died
+How many patients are not under 40? => from 40
+How many 65-plus patients died? => from 65, died
+How many under-40s died? => age 40, died
+What is the mortality rate of the over-75s? => from 76, died
 """
 ASKS = """
 How many diabetic patients died?                    an illness
@@ -80,6 +88,8 @@ How many patients spent over 2 days or over 5 days in the ICU?  which limit?
 Did more than 50 patients die?                      50 patients, not 50 years
 How many patients without diabetes died?            an exclusion
 How many of 100 patients died?                      an unexplained number
+How many patients died, and of what?                a cause of death
+How many patients had no surgery?                   a treatment
 """
 
 

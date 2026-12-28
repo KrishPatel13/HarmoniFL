@@ -74,6 +74,7 @@ def main(argv: list[str] | None = None) -> None:
     scope.add_argument("--network", type=pathlib.Path)
     preview.add_argument("--ledger", type=pathlib.Path, help="existing count ledger for a network preview")
     preview.add_argument("--epsilon", type=float, default=0.1)
+    preview.add_argument("--model", help="folder with a chat model that rewords questions the rules can't read")
     qy = sub.add_parser("query", help="federated stratified count, answered within each hospital's policy")
     qy.add_argument("--network", required=True)
     qy.add_argument("--measure", choices=["patient_count"], default="patient_count")
@@ -203,12 +204,14 @@ def main(argv: list[str] | None = None) -> None:
 
         from .intent import network_preview, suggest
         from .policy import Policy
+        from .reworder import Reworder
         if a.ledger and not a.network:
             p.error("--ledger requires --network")
+        reword = Reworder(a.model) if a.model else None
         if a.network:
-            result = network_preview(a.question, a.network, a.epsilon, a.ledger)
+            result = network_preview(a.question, a.network, a.epsilon, a.ledger, reword)
         else:
-            result = suggest(a.question, Policy.load(a.policy), epsilon=a.epsilon)
+            result = suggest(a.question, Policy.load(a.policy), epsilon=a.epsilon, reword=reword)
         print(json.dumps(result, indent=2))
     elif a.cmd == "query":
         import json

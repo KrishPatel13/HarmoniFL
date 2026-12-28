@@ -22,6 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "fhir.resources>=7", "httpx>=0.27"]
+model = ["transformers>=5.27", "bitsandbytes>=0.51"]  # harmonifl preview --model, on an NVIDIA GPU
 
 [project.scripts]
 harmonifl = "harmonifl.cli:main"

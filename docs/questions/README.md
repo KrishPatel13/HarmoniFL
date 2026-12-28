@@ -1,11 +1,23 @@
-# Questions that people wrote for other projects
+# Questions for scoring the count preview
 
-Two lists for scoring the count preview without writing the questions ourselves. The format is explained in [count-questions.txt](../count-questions.txt).
+The format is explained in [count-questions.txt](../count-questions.txt).
+
+**People wrote these for other projects:**
 
 | File | Questions | The data can answer | Use |
 |---|---:|---:|---|
 | [build.txt](build.txt) | 103 | 43 | For building the preview. We read these. |
-| [test.txt](test.txt) | 161 | 14 | For the final score. Kept aside until the rules and prompts were committed, apart from two cut-off lines seen while checking the file. |
+| [test.txt](test.txt) | 161 | 14 | For the final score of the rules. Kept aside until the rules and prompts were committed, apart from two cut-off lines seen while checking the file. The rewording was built later, with this list in view. |
+
+**An AI assistant wrote these to find weak spots in the rewording:**
+
+| File | Questions | The data can answer | Use |
+|---|---:|---:|---|
+| [practice.txt](practice.txt) | 188 | 88 | For building only. Most use words the rules don't know. |
+| [conditions-build.txt](conditions-build.txt) | 80 | 0 | For building. Each names something the data doesn't have, such as a job or an illness. |
+| [conditions-test.txt](conditions-test.txt) | 80 | 0 | For the final score, with 40 other conditions. Kept aside until the rewording was committed. |
+
+The rest of this page is about the first two lists.
 
 ## Sources
 
