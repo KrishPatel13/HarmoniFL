@@ -62,6 +62,8 @@ Each hospital:
 
 The coordinator adds cells only between hospitals that answered at the same age-band width and reports the others separately, plus any refusals.
 
+**Combined counts are not distinct patients.** Someone treated at several hospitals is counted at each of them, and the query cannot correct for it, because each hospital sees only its own records. When more than one hospital answers, the result says so in `overlap_warning`. Real hospital networks have the same problem ([Weber 2013](https://doi.org/10.1136/amiajnl-2012-001299)). `harmonifl crosssite-check` counts the eICU patients with stays at more than one hospital.
+
 ## How Topics 1 and 2 build on this
 
 - **Topic 1 (Krish, issue #15):** this version is data-independent: it uses the requested detail or the policy minimum. Topic 1's assistant would choose *the least detailed answer that still answers the researcher's stated question*, e.g. "10-year bands are enough to compare under-65s with over-65s".
@@ -69,4 +71,4 @@ The coordinator adds cells only between hospitals that answered at the same age-
 
 ## Tests
 
-`tests/test_policy_query.py`: validation and hashing, training refusals, the count budget surviving restarts, strictest-wins settings, suite filtering, policy-aware feasibility counts, age-band widening with suppression, and fresh noise for every query answer and feasibility count.
+`tests/test_policy_query.py`: validation and hashing, training refusals, the count budget surviving restarts, strictest-wins settings, suite filtering, policy-aware feasibility counts, age-band widening with suppression, the warning on combined counts, and fresh noise for every query answer and feasibility count.
