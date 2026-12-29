@@ -1,0 +1,114 @@
+# Made by scripts/published_questions.py. Sources and licences: README.md in this folder.
+
+# MIMICSQL, the data can answer
+how many male patients are below 24 years of age? => age 24, sex
+how many male patients are less than 79 years of age? => age 79, sex
+provide the number of dead patients who were less than 43 years of age. => age 43, died
+tell me the number of female patients who are less than 44 years of age. => age 44, sex
+what is the number of patients who are still alive? => died
+how many female patients are under 67 years of age? => age 67, sex
+how many male patients are less than 55 years of age? => age 55, sex
+How many of the female patients were less than 20 years old? => age 20, sex
+tell me the number of patients who are less than 74 years of age. => age 74
+find out the number of female patients who are less than 68 years of age. => age 68, sex
+count the number of female patients younger than 31 years of age. => age 31, sex
+What is the total number of male patients less than 43 years old? => age 43, sex
+How many of the male patients are less than 74 years old? => age 74, sex
+how many patients are female? => sex
+Find the number of female patients that survived. => sex, died
+What number of patients under the age of 67 died? => age 67, died
+Give the number of patients who died and were aged below 64 years. => age 64, died
+give me the number of patients less than 80 years of age who are still alive. => age 80, died
+How many patients aged below 77 years old died? => age 77, died
+what is the total number of patients aged below 71? => age 71
+What is the number of male patients who are less than 62 years old? => age 62, sex
+how many female patients are aged below 36 years? => age 36, sex
+tally the number of patients under the age of 27. => age 27
+calculate the number of male patients. => sex
+let me know the number of female patients who are less than 41 years of age. => age 41, sex
+how many patients are below 64 years of age? => age 64
+count the number of female patients under the age of 89. => age 89, sex
+look for the number of female patients who are less than 70 years of age. => age 70, sex
+how many of the male patients were aged below 77? => age 77, sex
+calculate the number of dead patients who are less than 70 years of age. => age 70, died
+How many female patients are aged below 43 years? => age 43, sex
+how many patients died? => died
+How many male patient ihave death status 0? => sex, died
+what is the number of patients less than 72 years of age? => age 72
+How many female patients are aged below 64 years? => age 64, sex
+How many patients are less than 86 years old? => age 86
+how many female patients died? => sex, died
+count the number of patients who are male and under the age of 76 years. => age 76, sex
+how many patients are below 70 years of age? => age 70
+calculate the total number of patients aged below 24 => age 24
+count the number of patients under the age of 89. => age 89
+how many patients aged below 45 years? => age 45
+what is the number of patients less than 67 years of age? => age 67
+
+# MIMICSQL, asks for averages, lists or values
+tell the name of drug with drug code onda4l. => ask
+Count the average age of patients who are still living with a known history of st elevation myocardial infarction/cardiac catheterization as the primary disease. => ask
+What is the drug type of LR? => ask
+calculate the average age of married patients on government insurance => ask
+what is the drug code and drug dose of drug name lidocaine viscous 2%? => ask
+What is the maximum age of patients who stayed in the hospital for 11 days and died before the year 2154? => ask
+How many female patients are Black/Cape Verdean? => ask
+which type of drug is ferrous sulfate? => ask
+what is the minimum days of hospital stay of patients whose insurance is medicaid? => ask
+Out of total number of patients admitted in or after the year 2190, how many of them were married? => ask
+find the diagnoses title and description of diagnoses icd9 code 7761. => ask
+what is the minimum days of hospital stay of patients who are aged 54 years or more than that? => ask
+calculate the maximum age of patients with hypoxia on self-pay => ask
+calculate the minimum age of patients born after 2053 who have liver transplant primary disease. => ask
+calculate the maximum age of patients who were admitted on or after 2131 and stayed in hospital for 27 days. => ask
+
+# MIMICSQL, asks for drugs, tests, procedures or diagnoses
+tell me the number of patients on base drug prescription who have procedure icd9 code 5771. => ask
+how many of the patients on self-pay were diagnosed with other hamartoses, not elsewhere classified? => ask
+what number of patients were admitted in urgent care for hemodialysis? => ask
+calculate the number of newborn patients who received sc therapy => ask
+let me know the number of patients still living who have heparin (iabp) prescription. => ask
+how many patients are diagnosed for atrioventricular block complete and were suggested to replace the drug route? => ask
+how many patients are diagnosed with icd9 code 69514 and tested in lab under blood gas category? => ask
+what is the number of patients on main type drug prescription who have diagnoses of myalgia and myositis, unspecified? => ask
+how many patients whose discharge location is rehab/distinct part hosp were diagnosed with myalgia and myositis nos? => ask
+Get me the number of hispanic or latino-puerto rican patients who have diagnoses icd9 code 69514. => ask
+find the number of emergency hospital admission patients who were diagnosed with abnormal involuntary movements. => ask
+provide the number of patients whose admission type is urgent and procedure long title is arteriography of cerebral arteries. => ask
+what is the number of patients diagnosed with other and unspecified angina pectoris who were admitted for more than 13 days in hospital? => ask
+how many patients are admitted urgently and followed the procedure icd9 code 5771? => ask
+what number of male patients were given glucagon? => ask
+
+# MIMICSQL, asks for hospital stay
+how many female patients remained admitted in the hospital for more than 23 days? => ask
+Among patients aged below 20, how many of them stayed at the hospital for more than 20 days? => ask
+how many patients have stayed in the hospital for more than 1 day? => ask
+count the number of patients less than 72 years who have stayed in hospital for more than 17 days. => ask
+count the number of patients less than 51 years who stayed in hospital for more than 20 days. => ask
+how many patients under 49 years of age stayed in hospital for more than 4 days? => ask
+how many male patients remained admitted in hospital for more than 5 days? => ask
+how many patients below 82 years of age stayed in hospital for more than 5 days? => ask
+how many patients under the age of 47 stayed in the hospital for more than 30 days? => ask
+get me the number of female patients who were hospitalized for more than 7 days. => ask
+how many patients less than 61 years were admitted to hospital for more than 23 days? => ask
+how many female patients stayed in hospital for more than 1 day? => ask
+What is the total number of patients who stayed at the hospital for more than 9 days and died? => ask
+count the number of patients less than 49 years who stayed in the hospital for more than 3 days. => ask
+find the number of patients who are less than 49 years of age had stayed for more than 23 days in the hospital. => ask
+
+# MIMICSQL, asks for other patient details
+how many patients born before the year 2065 had an emergency admission type? => ask
+how many patients are admitted as newborn and are born before the year 2071? => ask
+how many patients admitted before the year 2170 had liver transplant as the primary disease? => ask
+provide the number of patients less than 54 years who have femoral artery thrombosis primary disease. => ask
+how many patients posses private insurance and are born before 2023? => ask
+tell me the number of private insurance patients who self discharged against medical advice. => ask
+how many patients transferred within this facility have stayed in the hospital for more than 34 days? => ask
+out of total number of patients on urgent admission, how many of them were asian? => ask
+how many married patients have black/african american ethnic background? => ask
+provide me the number of black/african american patients who are less than 82 years of age. => ask
+how many urgent hospital admission patients have liver transplant primary disease? => ask
+how many patients discharged to psychiatric facility-partial hospitalization were admitted to hospital before 2187? => ask
+show me the number of patients who were born before the year 2065. => ask
+how many patients are primary diagnosed for abdnomial abscess and are below 58 years of age? => ask
+count the number of patients whose admission location is transfer from hosp/extram and primary disease is squamous cell carcinoma oral tongue/sda. => ask

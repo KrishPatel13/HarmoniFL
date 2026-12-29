@@ -18,11 +18,19 @@ harmonifl preview "Count patients who returned within 30 days" --network runs/pr
 | Cohort size | One total | No attribute needed |
 | Two acceptable widths and sex | 20-year bands and sex | Both widths suffice, so choose the coarser one |
 | Exact age | Clarify | The default policy requires at least five years |
+| Women under 50 who died | Sex, outcome and bands with an edge at 50 | The table is the least detailed one that contains the answer |
+| Patients aged 65 or older | One total for patients aged 65 or older | No split is needed |
 | Return within 30 days | Clarify | The first-stay count cannot represent the requested event |
 
 ## Scope
 
-The offline TF-IDF matcher scores each named attribute independently. A restricted grammar must agree with it. The matcher agrees with every attribute name the grammar accepts, so today the grammar alone decides the result. The grammar accepts count questions, age, recorded sex and mortality groupings, and their conjunctions. Unsupported filters, repeated dimensions and unrecognized terms trigger clarification. The proposed plan lists the dimensions it omits. The recorded sex grouping combines female and unknown values.
+Fixed rules in `harmonifl/intent.py` read the question, offline. They know the words for age, sex, death in hospital and time in the ICU, numbers in digits or words, and limits such as "under 65", "65 or older", "40 to 64" and "at least 3 days". **Every word must be understood.** If any part is left over, such as a diagnosis, a date or "per hospital", the preview asks for clarification. It never drops a condition to make the rest fit.
+
+- **Where a question splits people, the table gets an edge there.** "Under 43" needs an edge at 43, so the widest band that works is 43 years. "Under 40, 40 to 64, and 65 or older" needs 5-year bands.
+- **A share needs everyone it compares.** "How many patients are 65 or older?" counts only those patients. "What share of patients are 65 or older?" also needs the younger ones.
+- **Time in hospital is not time in the ICU.** The data has only the second, so a question about the first is sent back. The same holds for deaths in the ICU, because the data records deaths in hospital.
+
+The proposed plan lists the dimensions it omits. The recorded sex grouping combines female and unknown values.
 
 For an explicit list of acceptable age widths, use the widest offered width that satisfies every eligible site. If none qualifies, ask for clarification. For an unspecified width, propose ten years or the widest hospital minimum, whichever is coarser. This default requires confirmation. An exact-age request means single-year categories in the recorded data, subject to source top-coding.
 
@@ -48,6 +56,8 @@ The `most detail` column shows the same scores for always proposing the most det
 
 Write the questions before changing the preview, and don't use them to build it. Otherwise the score shows only how well it fits this list. The written answers are one person's judgement, so have a second person answer the same questions before relying on the score.
 
+[questions/](questions/README.md) has two lists that people wrote for other projects: one for building the preview and one for testing it. The [results](results/count-preview.md) compare the rules with a language model that runs on a laptop.
+
 ## Verification
 
-`python -m pytest -q tests/test_minimal_intent.py tests/test_intent.py tests/test_preview_network.py` checks combinations of question phrasing and grouping, ambiguous restrictions, acceptable widths, hospital policies and read-only behavior. `tests/test_score_preview.py` checks the scoring rules and that the question file can be read. These are controlled software tests. A study with researchers would still be needed to evaluate whether the proposed detail answers real study questions.
+`python -m pytest -q tests/test_count_reader.py tests/test_minimal_intent.py tests/test_intent.py tests/test_preview_network.py` checks combinations of question phrasing and grouping, ambiguous restrictions, acceptable widths, hospital policies and read-only behavior. It also puts unknown words at every position of each question the preview should understand, and expects it to ask every time. `tests/test_score_preview.py` checks the scoring rules and that the question file can be read. These are controlled software tests. A study with researchers would still be needed to evaluate whether the proposed detail answers real study questions.

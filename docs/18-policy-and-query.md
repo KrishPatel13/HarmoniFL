@@ -70,7 +70,7 @@ The last age band is open-ended and starts at 90, or at the last multiple of the
 
 ## How Topics 1 and 2 build on this
 
-- **Topic 1 (Krish, issue #15):** this version is data-independent: it uses the requested detail or the policy minimum. Topic 1's assistant would choose *the least detailed answer that still answers the researcher's stated question*, e.g. two age bands split at 65 to compare patients under 65 with everyone older. 10-year bands would not do, because 60-69 mixes the two groups.
+- **Topic 1 (Krish, issue #15):** the query itself uses the requested detail or the policy minimum. The [count preview](count-preview.md) reads a researcher's question and proposes *the least detailed table that still answers it*, e.g. two age bands split at 65 to compare patients under 65 with everyone older. 10-year bands would not do, because 60-69 mixes the two groups. We scored it on [questions that other people wrote](results/count-preview.md).
 - **Topic 2 (Hrutil, issue #16):** generalisation here is only age bands. Topic 2 would generalise codes along concept hierarchies (needs Athena, issue #17), respect per-patient consent, and formally verify that each generalised value is a valid ancestor of the original.
 
 ## Tests

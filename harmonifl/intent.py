@@ -1,72 +1,164 @@
-"""Suggest an aggregate from a short ICU cohort question, entirely offline.
+"""Suggest the least detailed count that answers a question about the ICU cohort, entirely offline.
 
-The TF-IDF example matcher proposes a grouping. A separate check requires
-agreement with explicit wording and site policy. Never execute a proposal
-before the researcher accepts the interpretation. No patient rows are read.
+Fixed rules read the question. Every word has to be understood: if the question holds a condition
+the data can't show, the response is to ask, and the condition is never dropped. Never run a
+proposal before the researcher accepts it. No patient rows are read.
 """
+import math
 import re
+from dataclasses import dataclass
 
-from sklearn.feature_extraction.text import TfidfVectorizer
-
+from .cohort import CohortSpec
 from .policy import Policy, PolicyRefusal
 from .query import CountQuery
 
-# Match one concept at a time. A long, similar example for three dimensions
-# must not displace a two-dimensional request, and word order does not matter.
-EXAMPLES = {
-    "age_band": ["age", "age group", "age band"],
-    "sex": ["sex", "recorded sex"],
-    "died": ["mortality", "mortality outcome", "survival status", "survival"],
-}
-PHRASES = [(q, dim) for dim, questions in EXAMPLES.items() for q in questions]
-VECTORS = TfidfVectorizer(ngram_range=(1, 2))
-INDEX = VECTORS.fit_transform(q for q, _ in PHRASES)
-
-
-def _match(phrase):
-    scores = (INDEX @ VECTORS.transform([phrase]).T).toarray().ravel()
-    idx = int(scores.argmax())
-    return PHRASES[idx][1] if scores[idx] >= 0.45 else None
-
-
-# A positive grammar constrains the statistical matcher. No unrecognised filter
-# is removed to make the rest of a request fit an example.
-COUNT = re.compile(
-    r"(?:(?:how many|count|(?:total )?number of|total) (?:icu )?patients"
-    r"(?: (?:are )?in the (?:icu )?cohort)?|(?:icu )?patient count)(?: by (.+))?"
-)
-AGE = re.compile(r"(?:(\d{1,3})(?: or (\d{1,3}))?[- ]year )?age(?: groups?| bands?)?")
-CATEGORIES = {"sex": "sex", "mortality": "died", "mortality outcome": "died",
-              "survival": "died", "survival status": "died"}
 ORDER = ("age_band", "sex", "died")
+OLDEST_AGE = 90  # eICU records every age over 89 as 90
+
+ONES = dict(zip("one two three four five six seven eight nine".split(), range(1, 10)))
+TEENS = dict(zip("ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(),
+                 range(10, 20)))
+TENS = dict(zip("twenty thirty forty fifty sixty seventy eighty ninety".split(), range(20, 100, 10)))
+DECADES = {word[:-1] + "ies": n for word, n in TENS.items()}
+SHORT = {"yr": "year", "yrs": "years", "hr": "hour", "hrs": "hours"}
+HOURS = {"hour": 1, "day": 24, "week": 168}
+
+N = r"\b(\d+)"  # a whole number: the 50 in "I50", a diagnosis code, is not one
+AGED = r"(?:\baged? |\bages |\bthe age of )?\b"
+YEARS = r"(?: ?years?)?(?: of age| olds?| age)?"
+NOT_AGE = r"(?! ?(?:\d|hours?|days?|weeks?|months?|patients?|people|men|women|deaths?|times)\b)"
+ONE = r"(?<!per )(?<!each )(?<!every )(?<!by )"  # "died in hospital" is an outcome, "per hospital" is a split
+ICU = r"(?:icu|intensive care)(?: units?)?"
+PATIENTS = r"\b(?:patients?|people|persons?|individuals?|adults?)\b"
+SEX = r"\b(?:sex(?:es)?|genders?|females?|males?|women|woman|men|man)\b"
+DEATH = (rf"\b(?:(?:in )?{ONE}hospital )?(?:did not |do not |non )?(?:die[sd]?|dead|deaths?|deceased|expired|mortality|"
+         r"surviv\w+|(?:discharged )?alive|outcomes?|vital status)\b(?: status| outcomes?)?"
+         r"(?: in (?:the )?hospital| to discharge)?")
+ICU_DEATH = rf"(?:die[sd]?|deaths?|mortality)(?: were| are| there)* in (?:the |an )?{ICU}|{ICU} (?:deaths?|mortality)"
+COUNTING = (r"how many|\b(?:number|counts?|tally|total|amount|rates?|proportion|percent(?:age)?|share|fraction|"
+            r"ratio|split|breakdown|distribution|compare|likely|often|common|by|per|more|most)\b")
+COMPARING = r"\b(?:than|compared?|vs|versus|likely|often|common|most|ratio|differences?)\b"
+SHARE = rf"\b(?:proportion|percent(?:age)?|share|fraction)\b|{COMPARING}"
+# "the share of patients over 80 who died" is a share of the older patients only
+SHARE_WITHIN = (rf"\bof (?:(?:the|all|male|female|(?:in the )?{ICU}|patients|people|men|women|adults|aged|ages?|"
+                r"who are|who were) )*(?:at least|over|above|older than|more than|from|\d)")
+UNFINISHED = r"\b(?:and|or|by|per|with|of|than|between|for)$"
+# These words don't change which counts are needed.
+FILLER = set("""a an the of in on to for as with and or is are was were be been have has had do does did there that who
+whom whose which what how many much me my us we i please can could would tell give get let know show find look out provide
+calculate compute count counts tally report determine number numbers total overall amount by per each every among between
+across into split broken down grouped all only compare compared vs versus than more most less fewer rate rates proportion
+percentage percent share fraction ratio likely often common difference differences distribution breakdown it they their
+our this these recorded cohort data dataset still""".split())
 
 
-def _requirements(text):
-    match = COUNT.fullmatch(text)
-    if not match:
-        return None
-    group = match[1]
-    if not group:
-        return (), ()
-    dims, widths = set(), ()
-    for part in group.split(" and "):
-        age = AGE.fullmatch(part)
-        if age or part == "exact age":
-            dim = "age_band"
-            widths = (1,) if not age else tuple(int(w) for w in age.groups() if w)
-            if any(not 1 <= w <= 120 for w in widths):
-                return None
-            part = "age group"
+@dataclass(frozen=True)
+class Reading:
+    """What a question asks for. `widths` are acceptable age bands, empty if the question leaves them open."""
+    splits: tuple[str, ...] = ()
+    widths: tuple[int, ...] = ()
+    min_age: int = CohortSpec.min_age
+    min_hours: int = CohortSpec.min_icu_hours
+
+
+def normalise(question: str) -> str:
+    """Lower case, no punctuation, and numbers as digits: sixty-five is 65, in their sixties is 60s."""
+    text = question.lower()
+    for sign, words in ((">=", " at least "), ("\u2265", " at least "), ("<=", " at most "), ("\u2264", " at most "),
+                        ("<", " under "), (">", " over "), ("%", " percent ")):
+        text = text.replace(sign, words)
+    text = re.sub(r"(\d+)\s*[-\u2013]\s*(\d+)", r"\1 to \2", text)
+    out = []
+    for word in re.sub(r"[^a-z0-9+ ]", " ", text).split():
+        if word in ONES and out and out[-1] in map(str, TENS.values()):
+            out[-1] = str(int(out[-1]) + ONES[word])
+        elif word in DECADES:
+            out.append(f"{DECADES[word]}s")
         else:
-            dim = CATEGORIES.get(part)
-        if dim is None or dim in dims or _match(part) != dim:
-            return None
-        dims.add(dim)
-    return tuple(d for d in ORDER if d in dims), widths
+            out.append(str({**ONES, **TEENS, **TENS, **SHORT}.get(word, word)))
+    return " ".join(out)
+
+
+def read(question: str) -> Reading | None:
+    """What the question asks for, or None if any part of it was not understood."""
+    text = whole = normalise(question)
+    limits, widths, hours = [], [], []
+
+    def take(pattern, use=lambda *groups: None):
+        """Remove every match, so that only words nobody understood are left at the end."""
+        nonlocal text
+
+        def found(match):
+            use(*[int(g) if g.isdigit() else g for g in match.groups() if g])
+            return " | "
+
+        text, times = re.subn(pattern, found, text)
+        text = " ".join(text.split())
+        return times
+
+    if (not re.search(COUNTING, whole) or re.search(UNFINISHED, whole)
+            or not re.search(rf"{PATIENTS}|{SEX}|{DEATH}|\bcohort\b", whole)  # counts something else, such as stays
+            or re.search(ICU_DEATH, whole)):  # the data knows deaths in hospital, not deaths in the ICU itself
+        return None
+    # Time in the ICU. Time in hospital is something else, so it is never read.
+    if re.search(rf"\b(?:in|{ICU}) (?:the |an )?(?:{ICU}|stays?)\b", whole):
+        def stay(number, unit):
+            hours.append(number * HOURS[unit])
+
+        take(rf"\b(?:for )?(?:at least|more than|over|longer than) {N} (hour|day|week)s?\b", stay)
+        take(rf"\b(?:for )?{N} (hour|day|week)s? or (?:more|longer)\b", stay)
+        if hours:
+            take(rf"\b(?:stay(?:s|ed)?|spent|spend|lasted|lasting|were|was)(?: of| for)? (?=in (?:the |an )?{ICU}|\|)"
+                 rf"|{ICU} stays?\b(?: of)?|\b(?:first|lasted|lasting)\b")
+    take(rf"\bin (?:the |an )?{ICU}(?: cohort)?|{ONE}\b{ICU} (?={PATIENTS}|cohort)")
+    # Ages.
+    take(rf"{N}(?: or {N})? ?year (?:wide )?(?:age )?(?:bands?|groups?|brackets?|ranges?)",
+         lambda *w: widths.append(w))
+    take(r"\bexact ages?\b", lambda: widths.append((1,)))
+    take(r"\bdecades?(?: of (?:age|life))?\b", lambda: widths.append((10,)))
+    take(rf"(?:\bin (?:their|the) )?{N}s\b", lambda a: limits.append((a, a + 10)))
+    take(rf"{AGED}(?:over|above|older than) {N}{YEARS} (?:and|but) (?:under|below|younger than) {N}{YEARS}{NOT_AGE}",
+         lambda a, b: limits.extend([(a + 1, b)] if a + 1 < b else [(a + 1, None), (None, b)]))
+    take(rf"{AGED}(?:between {N}{YEARS} and|(?:between |from )?{N}{YEARS} (?:to|through)) {N}{YEARS}",
+         lambda a, b: limits.append((a, b + 1)))
+    take(rf"{AGED}(?:{N}{YEARS} (?:or|and) (?:older|over|above|up)\b|{N} ?\+|(?:at least|from) {N}{YEARS}{NOT_AGE})",
+         lambda a: limits.append((a, None)))
+    take(rf"{AGED}(?:{N}{YEARS} (?:or|and) (?:younger|under|below)\b|(?:at most|up to) {N}{YEARS}{NOT_AGE})",
+         lambda a: limits.append((None, a + 1)))
+    take(rf"{AGED}(?:under|below|less than|younger than) (?:the age of |age )?{N}{YEARS}{NOT_AGE}",
+         lambda a: limits.append((None, a)))
+    take(rf"{AGED}(?:over|above|more than|older than) (?:the age of |age )?{N}{YEARS}{NOT_AGE}",
+         lambda a: limits.append((a + 1, None)))
+    ages = take(r"\bages?\b(?: (?:groups?|bands?|brackets?|ranges?))?")
+    splits = {name for name, pattern in (("sex", SEX), ("died", DEATH)) if take(pattern)}
+    take(PATIENTS)
+
+    if (set(re.findall(r"[a-z0-9+]+", text)) - FILLER or re.search(r"\bby\b[ |]*\bor\b", text)
+            or max(len(hours), len(widths), ages) > 1):
+        return None
+    limits = set(limits)  # "men over 65 and women over 65" has one limit, not two
+    edges = {high for _, high in limits if high}
+    lows = {low for low, _ in limits if low and low != CohortSpec.min_age}  # every patient is at least that old
+    # The cohort holds adults, and the oldest age recorded stands for everyone above it.
+    if any(not CohortSpec.min_age < age <= OLDEST_AGE for age in edges | lows) or any(
+            low and high and low >= high for low, high in limits):
+        return None
+    # One lower limit picks out patients. Next to other groups, or for a share of everyone, it divides them.
+    divides = len(limits) > 1 or (re.search(SHARE, text) and not re.search(SHARE_WITHIN, whole))
+    if divides:
+        edges, lows = edges | lows, set()
+    if edges or widths:  # the widest band with an edge at every age where the question splits people
+        widths = tuple(math.gcd(*edges, width) for width in (widths[0] if widths else (0,)))
+    if edges or widths or ages:
+        splits.add("age_band")
+    if re.search(COMPARING, text) and not splits - {"died"}:
+        return None  # compares, but not two groups the data can tell apart
+    return Reading(tuple(d for d in ORDER if d in splits), tuple(widths), max(lows, default=CohortSpec.min_age),
+                   hours[0] if hours else CohortSpec.min_icu_hours)
 
 
 def _preview(query, widths):
-    dims = query["group_by"]
+    dims, cohort = query["group_by"], query["cohort"]
     labels = {"age_band": "age", "sex": "recorded sex (male versus female or unknown)",
               "died": "hospital discharge outcome"}
     if not dims:
@@ -76,9 +168,13 @@ def _preview(query, widths):
     if "age_band" in dims:
         width = query["age_band_years"]
         if widths:
-            why += f" The widest acceptable age band is {width} year" + ("." if width == 1 else "s.")
+            why += f" The widest age band that answers it is {width} year" + ("." if width == 1 else "s.")
         else:
             why += f" No width was specified. Confirm the proposed {width}-year bands."
+    if cohort["min_age"] != CohortSpec.min_age:
+        why += f" Count only patients aged {cohort['min_age']} or older."
+    if cohort["min_icu_hours"] != CohortSpec.min_icu_hours:
+        why += f" Count only ICU stays of at least {cohort['min_icu_hours']} hours."
     return {"decision": "preview", "query": query, "requires_confirmation": True,
             "reason": why + " Confirm the first-stay cohort and eligible sites before running.",
             "omitted_dimensions": [d for d in ORDER if d not in dims],
@@ -93,22 +189,21 @@ def suggest(question: str, policy: Policy, *, epsilon=0.1, spent=0.0):
         CountBudget(policy, spent).spend(epsilon)
     except PolicyRefusal as exc:
         return {"decision": "refuse", "reason": exc.rule}
-    text = " ".join(question.lower().strip().rstrip("?.").split())
-    parsed = _requirements(text)
-    if parsed is None:
+    reading = read(question)
+    if reading is None:
         return {"decision": "clarify", "reason": "Confirm the cohort, filters and count requested."}
-    dims, widths = parsed
     minimum = policy.min_age_band_years
     width = min(minimum, 120)
-    if "age_band" in dims:
-        # The coarsest expressly accepted width preserves the requested resolution.
+    if "age_band" in reading.splits:
+        # The coarsest accepted width preserves the requested resolution.
         # Without one, propose a decade or the site's wider minimum for confirmation.
-        width = max(widths) if widths else max(10, minimum)
+        width = max(reading.widths) if reading.widths else max(10, minimum)
         if width < minimum or width > 120:
             return {"decision": "clarify", "reason": "The requested bands conflict with site policy. "
                     f"Confirm an allowed grouping (minimum {minimum} years) or request a total."}
-    q = CountQuery(group_by=dims, age_band_years=width, epsilon=epsilon)
-    return _preview(q.to_dict(), widths)
+    q = CountQuery(group_by=reading.splits, age_band_years=width, epsilon=epsilon,
+                   cohort=CohortSpec(min_age=reading.min_age, min_icu_hours=reading.min_hours))
+    return _preview(q.to_dict(), reading.widths)
 
 
 def network_preview(question, network, epsilon=0.1, ledger_path=None):
