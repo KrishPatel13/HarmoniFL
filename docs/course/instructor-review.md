@@ -12,7 +12,7 @@ Thank you for approving our group in December. We would like your approval of ou
 
 **Topic.** Hospitals can train a prediction model together without sharing patient records. Protecting each patient in the training data with differential privacy makes the model less accurate. We want to measure what that costs each hospital, and how much of it the hospital can repair on site. We look at two things: whether the predicted risks match what happens (calibration), and whether sicker patients get higher risks (ranking). The test case is death in hospital among intensive care patients.
 
-**Data.** Everything runs on synthetic data today. The next step would be the eICU Collaborative Research Database, a de-identified dataset from US hospitals. Each of us would apply for access through PhysioNet and run the analysis on our own computer.
+**Data.** Everything runs on synthetic data today. The next step would be the eICU Collaborative Research Database, a de-identified dataset from US hospitals. Each of us would use our own approved PhysioNet access and run the analysis on our own computer.
 
 We have three questions:
 

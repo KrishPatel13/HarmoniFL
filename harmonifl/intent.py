@@ -37,7 +37,8 @@ SEX = rf"{SEXES}|\b(?:females?|males?|women|woman|men|man)\b"
 DEATH = (rf"\b(?:(?:in )?{ONE}hospital )?(?:did not |do not |non |still )?(?:die[sd]?|dead|deaths?|deceased|expired|"
          r"mortality|surviv\w+|(?:discharged )?alive|outcomes?|vital status)\b(?: status| outcomes?)?"
          r"(?: in (?:the )?hospital| to discharge)?")
-ICU_DEATH = rf"(?:die[sd]?|deaths?|mortality)(?: were| are| there)* in (?:the |an )?{ICU}|{ICU} (?:deaths?|mortality)"
+ICU_DEATH = (rf"(?:die[sd]?|dead|deaths?|deceased|expired|mortality)(?: were| are| there)* in (?:the |an )?{ICU}|"
+             rf"{ICU} (?:deaths?|mortality)|{ICU}\b.*\b(?:die[sd]?|expired) there\b")
 # What people call each diagnosis. A narrower one, such as "septic shock" or "type 2 diabetes", leaves a word over.
 NAMES = {
     "sepsis": r"sepsis|septic(?! shock)|septica?emia",

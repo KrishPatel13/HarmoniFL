@@ -20,6 +20,7 @@ esac
 EICU_DIR="${1:?usage: run_local_eicu.sh /path/to/eicu-crd/2.0 [private_out_dir]}"
 OUT="${2:-$HOME/harmonifl_private/eicu}"
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
+case "$OUT" in *$'\n'*) echo "Refusing an output path with a line break." >&2; exit 1 ;; esac  # it would split the reads below
 
 # Python resolves all three paths: in Git Bash on Windows, $REPO and $HOME start with /c/ but a resolved path with
 # C:/, so comparing them in bash would never match.

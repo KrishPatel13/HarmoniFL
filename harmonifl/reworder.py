@@ -168,10 +168,10 @@ class ChatModel:
         if not torch.cuda.is_available():
             raise RuntimeError("The language model needs an NVIDIA GPU and a PyTorch build with CUDA")
         small = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16)
-        self.tokenizer = AutoTokenizer.from_pretrained(folder, local_files_only=True)
+        self.tokenizer = AutoTokenizer.from_pretrained(folder, local_files_only=True, trust_remote_code=False)
         self.model = AutoModelForCausalLM.from_pretrained(
-            folder, local_files_only=True, dtype=torch.bfloat16, device_map={"": 0}, quantization_config=small,
-            use_kernels=False).eval()  # don't download extra compiled code
+            folder, local_files_only=True, trust_remote_code=False, dtype=torch.bfloat16, device_map={"": 0},
+            quantization_config=small, use_kernels=False).eval()  # don't download extra compiled code
 
     def replies(self, system, examples, questions, length, batch=1):
         """One reply per question. Always takes the likeliest word, so a rerun gives the same replies.

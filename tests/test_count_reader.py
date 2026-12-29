@@ -132,6 +132,9 @@ How many patients were admitted in 2015?            a date
 How many patients died each year?                   a date
 How many patients died within 30 days?              a different outcome
 How many patients died in the ICU?                  the data has deaths in hospital
+How many patients expired in the ICU?               the data has deaths in hospital
+How many patients were deceased in the ICU?         the data has deaths in hospital
+How many ICU patients expired there?                the data has deaths in hospital
 How many deaths were there in the ICU?              the data has deaths in hospital
 How many patients stayed in hospital over 3 days?   the data has time in the ICU
 How many patients stayed more than 48 hours?        in the ICU or in hospital?
