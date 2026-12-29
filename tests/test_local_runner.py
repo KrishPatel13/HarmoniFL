@@ -28,6 +28,8 @@ def test_seed_guard_and_cli(tmp_path):
     for folder in ("Desktop", "Documents"):
         refused = run(1, home / folder / "eicu", HOME=str(home))
         assert refused.returncode == 1 and "cloud-synced" in refused.stderr and not home.exists()
+    refused = run(1, f"{home}/Desktop/a\nb", HOME=str(home))
+    assert refused.returncode == 1 and "line break" in refused.stderr and not home.exists()
     for n in (1, 5):
         result = run(n, tmp_path / str(n))
         assert result.returncode == 0

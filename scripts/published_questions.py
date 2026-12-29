@@ -2,7 +2,8 @@
 
     python scripts/published_questions.py runs/questions docs/questions
 
-Downloads three public question sets once (about 25 MB) and writes build.txt, test.txt and staff-test.txt.
+Downloads three public question sets once (about 25 MB) and writes build.txt, test.txt, staff-test.txt and
+mimicsql-diagnoses-test.txt.
 docs/questions/README.md explains the sources and the split.
 """
 import argparse
@@ -19,10 +20,14 @@ MIMICSQL = "https://raw.githubusercontent.com/wangpinggl/TREQS/1c3bda58b08fce001
 OMOP = ("https://raw.githubusercontent.com/Bayer-Group/text-to-sql-epi-ehr-naacl2024/"
         "2aa613ede11d1bc300b078132789cb1ef29b48c7/dataset/text2sql_epi_dataset_omop.xlsx")
 EHRSQL = "https://raw.githubusercontent.com/glee4810/EHRSQL/01241a3c55bda895561c76923251ea2421d2e892/dataset/ehrsql/"
-SEED, EACH = 792, 15
+SEED, EACH, DIAGNOSES = 792, 15, 150
 COUNT = re.compile(r'SELECT COUNT \( DISTINCT DEMOGRAPHIC\."SUBJECT_ID" \) FROM DEMOGRAPHIC WHERE (.*)')
 CONDITION = re.compile(r'DEMOGRAPHIC\."(\w+)" (<|=) "(\d+|[MF])"')
+DIAGNOSIS = re.compile(r'(?:DIAGNOSES\."\w+"|DEMOGRAPHIC\."DIAGNOSIS") = "[^"]*"')
 PARTS = {("AGE", "<"): "age", ("GENDER", "="): "sex", ("EXPIRE_FLAG", "="): "died"}
+# The only OMOP questions that need no more than one of our diagnoses
+OMOP_ANSWERS = {"How many patients younger than 40 suffered from hypertension?": "with hypertension, age 40",
+                "What is the prevalence of people with heart failure?": "heart failure"}
 
 
 def answer(sql):
@@ -48,6 +53,14 @@ def kind(sql):
     if query:
         return "other patient details"
     return "drugs, tests, procedures or diagnoses" if sql.startswith("SELECT COUNT") else "averages, lists or values"
+
+
+def about_one_diagnosis(sql):
+    """Whether a MIMICSQL query counts patients by one diagnosis and at most age, sex and death."""
+    head, _, where = " ".join(sql.split()).partition(" WHERE ")
+    others = [c for c in where.split(" AND ") if not ((m := CONDITION.fullmatch(c)) and PARTS.get(m.group(1, 2)))]
+    return head.startswith('SELECT COUNT ( DISTINCT DEMOGRAPHIC."SUBJECT_ID" )') and len(others) == 1 \
+        and bool(DIAGNOSIS.fullmatch(others[0]))
 
 
 def fetch(url, folder):
@@ -111,12 +124,16 @@ def draw(folder):
     answerable = [(q, answer(sql)) for _, _, q, sql in new if answer(sql) != "ask"]
     known = {plain(q) for q, _ in answerable}
     older = [(q, answer(sql)) for _, _, q, sql in old if answer(sql) != "ask" and plain(q) not in known]
+    used = {plain(q) for _, questions in build + test for q, _ in questions}
+    ill = {plain(q): q for _, _, q, sql in new if about_one_diagnosis(sql) and plain(q) not in used}
+    ill = random.Random(SEED + 1).sample(sorted(ill.values()), DIAGNOSES)
     return {"build.txt": [("MIMICSQL, the data can answer", answerable), *build],
             "test.txt": [("MIMICSQL, older wording, the data can answer", older), *test,
                          ("OMOP epidemiology set, needs a diagnosis, drug or procedure",
-                          [(q, "ask") for q in omop_questions(folder)])],
+                          [(q, OMOP_ANSWERS.get(q, "ask")) for q in omop_questions(folder)])],
             "staff-test.txt": [("EHRSQL, needs a diagnosis, a drug, a date, a cost or similar",
-                                [(q, "ask") for q in staff_questions(folder)])]}
+                                [(q, "ask") for q in staff_questions(folder)])],
+            "mimicsql-diagnoses-test.txt": [("MIMICSQL, patients with one diagnosis", [(q, "ask") for q in ill])]}
 
 
 def main():

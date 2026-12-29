@@ -1,7 +1,7 @@
 """Synthetic eICU-shaped multi-hospital data. Development fixture only: NOT real patients.
 
 Tables use eICU-CRD file and column names (hospital, patient, lab, vitalPeriodic,
-vitalAperiodic), so the adapters written against this fixture run unchanged on the open
+vitalAperiodic, diagnosis), so the adapters written against this fixture run unchanged on the open
 eICU demo and, on your own machine, on credentialed eICU-CRD.
 
 Generative story (kept simple on purpose): each ICU stay has a latent severity s that
@@ -58,6 +58,31 @@ NONINVASIVE = {"noninvasivesystolic": "systemicsystolic", "noninvasivediastolic"
                "noninvasivemean": "systemicmean"}
 
 UNIT_TYPES = ["Med-Surg ICU", "MICU", "CCU-CTICU", "Neuro ICU", "Cardiac ICU", "SICU"]
+# Diagnosis entries as eICU writes them: heading, ICD-9 and ICD-10 codes, share of stays, severity coef (log odds).
+# The shares are close to eICU's (Sheikhalishahi et al., PLOS ONE 2020). As in eICU, some entries have no code.
+DIAGNOSES = [
+    ("cardiovascular|shock / hypotension|sepsis", "038.9, A41.9", 0.10, 0.5),
+    ("cardiovascular|shock / hypotension|septic shock", "785.52, R65.21", 0.05, 0.9),
+    ("cardiovascular|shock / hypotension|cardiogenic shock", "785.51, R57.0", 0.02, 0.9),
+    ("pulmonary|pulmonary infections|pneumonia", "486, J18.9", 0.12, 0.3),
+    ("pulmonary|respiratory failure|acute respiratory failure", "518.81, J96.00", 0.22, 0.6),
+    ("pulmonary|respiratory failure|failure to wean", "", 0.02, 0.6),
+    ("pulmonary|disorders of the airways|COPD", "496, J44.9", 0.09, 0.1),
+    ("cardiovascular|ventricular disorders|congestive heart failure", "428.0, I50.9", 0.10, 0.2),
+    ("cardiovascular|chest pain / ASHD|acute coronary syndrome|acute myocardial infarction (no ST elevation)",
+     "410.71, I21.4", 0.08, 0.1),
+    ("cardiovascular|chest pain / ASHD|coronary artery disease", "", 0.07, 0.0),
+    ("cardiovascular|arrhythmias|atrial fibrillation", "427.31, I48.0", 0.14, 0.2),
+    ("cardiovascular|vascular disorders|hypertension", "401.9, I10", 0.21, -0.1),
+    ("neurologic|disorders of vasculature|stroke", "436, I67.8", 0.09, 0.1),
+    ("renal|disorder of kidney|acute renal failure", "584.9, N17.9", 0.14, 0.6),
+    ("renal|disorder of kidney|chronic kidney disease", "585.9, N18.9", 0.09, 0.2),
+    ("endocrine|glucose metabolism|diabetes mellitus", "", 0.14, 0.0),
+    ("endocrine|glucose metabolism|DKA", "250.13, E10.1", 0.03, 0.1),
+    ("gastrointestinal|GI bleeding / PUD|upper GI bleeding", "578.9, K92.2", 0.07, 0.1),
+    ("gastrointestinal|hepatic disease|hepatic dysfunction|with cirrhosis", "571.5, K74.60", 0.04, 0.4),
+    ("hematology|bleeding and red blood cell disorders|anemia", "", 0.10, 0.2),
+]
 ETHNICITIES = ["Caucasian", "African American", "Hispanic", "Asian", "Native American", "Other/Unknown"]
 ADMIT_SOURCES = ["Emergency Department", "Operating Room", "Floor", "Direct Admit", "Other Hospital"]
 
@@ -176,12 +201,13 @@ def generate(cfg: SynthConfig | None = None) -> dict[str, pd.DataFrame]:
 
     lab = _labs(patient, severity, hosp, rng)
     vp, va = _vitals(patient, severity, cfg, rng)
+    diagnosis = _diagnoses(patient, severity, len(hosp), cfg.seed)
     truth = pd.DataFrame({"patientunitstayid": stays.patientunitstayid, "hospitalid": stays.hospitalid,
                           "severity": severity, "died": died})
     hospital = hosp[["hospitalid", "numbedscategory", "teachingstatus", "region"]].copy()
     meta = hosp[["hospitalid", "si_units", "prevalence", "casemix"]]
     return {"hospital": hospital, "patient": patient, "lab": lab, "vitalPeriodic": vp,
-            "vitalAperiodic": va, "_truth": truth, "_meta": meta}
+            "vitalAperiodic": va, "diagnosis": diagnosis, "_truth": truth, "_meta": meta}
 
 
 def _labs(patient, severity, hosp, rng) -> pd.DataFrame:
@@ -265,6 +291,25 @@ def _vitals(patient, severity, cfg, rng) -> tuple[pd.DataFrame, pd.DataFrame]:
     return vital_periodic, pd.DataFrame(va)
 
 
+def _diagnoses(patient, severity, n_hospitals, seed) -> pd.DataFrame:
+    """Diagnosis entries for each stay. Hospitals differ in how many of their stays have any, as in eICU."""
+    rng = np.random.default_rng([seed, 1])  # its own stream, so the other tables stay as they were
+    shares, coefs = (np.array([d[i] for d in DIAGNOSES]) for i in (2, 3))
+    odds = np.log(shares / (1 - shares)) + np.outer(severity, coefs)
+    recorded = rng.random(len(patient)) < rng.uniform(0.7, 1.0, n_hospitals)[patient.hospitalid.values - 1]
+    stays, entries = np.nonzero((rng.random(odds.shape) < _sigmoid(odds)) & recorded[:, None])
+    first_day = np.minimum(patient.unitdischargeoffset.values[stays], 1440)
+    return pd.DataFrame({
+        "diagnosisid": np.arange(len(stays)) + 1,
+        "patientunitstayid": patient.patientunitstayid.values[stays],
+        "activeupondischarge": rng.random(len(stays)) < 0.6,
+        "diagnosisoffset": (rng.random(len(stays)) * first_day).astype(int),
+        "diagnosisstring": [DIAGNOSES[i][0] for i in entries],
+        "icd9code": [DIAGNOSES[i][1] or None for i in entries],
+        "diagnosispriority": rng.choice(["Primary", "Major", "Other"], len(stays), p=[0.3, 0.4, 0.3]),
+    })
+
+
 # ---------------------------------------------------------------- fault injection (experiment E8)
 FAULTS = ("temp_fahrenheit", "creat_unit_mislabel", "local_lab_names", "label_drift")
 
@@ -297,6 +342,7 @@ def inject_fault(tables: dict[str, pd.DataFrame], hospitalid: int, fault: str) -
 
 # ---------------------------------------------------------------- per-hospital files
 EICU_FILES = ("hospital", "patient", "lab", "vitalPeriodic", "vitalAperiodic")
+PER_STAY = ("lab", "vitalPeriodic", "vitalAperiodic", "diagnosis")  # a hospital can leave the last one out
 
 
 def split_by_hospital(tables: dict[str, pd.DataFrame]) -> dict[int, dict[str, pd.DataFrame]]:
@@ -307,7 +353,7 @@ def split_by_hospital(tables: dict[str, pd.DataFrame]) -> dict[int, dict[str, pd
         out[int(hid)] = {
             "hospital": tables["hospital"][tables["hospital"].hospitalid == hid],
             "patient": tables["patient"][tables["patient"].hospitalid == hid],
-            **{k: tables[k][tables[k].patientunitstayid.isin(stays)] for k in ("lab", "vitalPeriodic", "vitalAperiodic")},
+            **{k: tables[k][tables[k].patientunitstayid.isin(stays)] for k in PER_STAY if k in tables},
         }
     return out
 
@@ -315,7 +361,7 @@ def split_by_hospital(tables: dict[str, pd.DataFrame]) -> dict[int, dict[str, pd
 def write_eicu_tables(tables: dict[str, pd.DataFrame], outdir: str | pathlib.Path) -> None:
     outdir = pathlib.Path(outdir)
     outdir.mkdir(parents=True, exist_ok=True)
-    for name in EICU_FILES:
+    for name in EICU_FILES + (("diagnosis",) if "diagnosis" in tables else ()):
         tables[name].to_csv(outdir / f"{name}.csv.gz", index=False)
 
 
@@ -323,7 +369,7 @@ def read_eicu_tables(indir: str | pathlib.Path) -> dict[str, pd.DataFrame]:
     """Read eICU-CRD (or demo, or this fixture) tables; column names are lower-cased."""
     indir = pathlib.Path(indir)
     out = {}
-    for name in EICU_FILES:
+    for name in EICU_FILES + (("diagnosis",) if (indir / "diagnosis.csv.gz").exists() else ()):
         df = pd.read_csv(indir / f"{name}.csv.gz", low_memory=False)
         df.columns = [c.lower() for c in df.columns]
         out[name] = df

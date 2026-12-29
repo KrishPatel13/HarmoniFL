@@ -1,7 +1,7 @@
-"""Concept registry: the ~20 standard concepts HarmoniFL uses, plus unit normalization.
+"""Concept registry: the standard concepts HarmoniFL uses, plus unit normalization.
 
-Measurement concepts are keyed by LOINC code and units by UCUM code, which is how they are
-looked up in Athena's CONCEPT.csv (vocabulary_id + concept_code). Until the team downloads
+Measurement concepts are keyed by LOINC code, units by UCUM code and groups of diagnoses by SNOMED CT code,
+which is how they are looked up in Athena's CONCEPT.csv (vocabulary_id + concept_code). Until the team downloads
 Athena vocabularies, every concept gets a deterministic *local* concept_id in the
 2,000,000,000+ range that OMOP reserves for site-specific concepts. `load_athena` swaps them
 for the real standard concept_ids without touching any other code.
@@ -12,6 +12,8 @@ import pathlib
 from dataclasses import dataclass
 
 import pandas as pd
+
+from .diagnoses import BY_SNOMED, DIAGNOSES
 
 LOCAL_ID_BASE = 2_000_000_000
 
@@ -93,6 +95,7 @@ STANDARD = {
 def _local_ids() -> dict[tuple[str, str], int]:
     codes = [("LOINC", m.loinc) for m in MEASURES]
     codes += sorted({("UCUM", u) for m in MEASURES for u in [m.ucum]})
+    codes += [("SNOMED", d.snomed) for d in DIAGNOSES.values()]  # last, so the ids above stay the same
     return {c: LOCAL_ID_BASE + i + 1 for i, c in enumerate(codes)}
 
 
@@ -109,11 +112,14 @@ class Vocabulary:
     def unit_id(self, ucum: str) -> int:
         return self.ids[("UCUM", ucum)]
 
+    def diagnosis_id(self, key: str) -> int:
+        return self.ids[("SNOMED", DIAGNOSES[key].snomed)]
+
     def concept_table(self) -> pd.DataFrame:
         rows = []
         for (vocab, code), cid in self.ids.items():
-            name = BY_LOINC[code].name if vocab == "LOINC" else code
-            domain = "Measurement" if vocab == "LOINC" else "Unit"
+            name = BY_LOINC[code].name if vocab == "LOINC" else BY_SNOMED[code].name if vocab == "SNOMED" else code
+            domain = {"LOINC": "Measurement", "SNOMED": "Condition"}.get(vocab, "Unit")
             rows.append((cid, name, domain, vocab, code, "S"))
         for cid, name in STANDARD.values():
             rows.append((cid, name, "Standard", "OMOP", name, "S"))

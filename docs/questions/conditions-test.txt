@@ -1,6 +1,7 @@
 # For testing the preview: 80 questions about 40 other conditions the data doesn't have.
 # Kept aside until the rewording was committed.
-# An AI assistant chose the conditions, and a script put each one into two sentences. The right response is always to ask.
+# An AI assistant chose the conditions, and a script put each one into two sentences. The right response was always to
+# ask, until the data got diagnoses.
 # The format is explained in ../count-questions.txt.
 
 How many asthmatics over 60 died? => ask
@@ -57,8 +58,8 @@ What is the mortality of patients with a broken hip? => ask
 How many patients with a broken hip survived? => ask
 How many patients who fell survived? => ask
 How many men who fell are over 70? => ask
-How many men with pneumonia are over 70? => ask
-What is the mortality of patients with pneumonia? => ask
+How many men with pneumonia are over 70? => with pneumonia, from 71, sex
+What is the mortality of patients with pneumonia? => with pneumonia, died
 What is the mortality of patients without insurance? => ask
 How many patients without insurance survived? => ask
 How many patients with private insurance survived? => ask

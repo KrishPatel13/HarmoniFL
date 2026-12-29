@@ -1,7 +1,7 @@
 """FHIR R4 <-> HarmoniFL.
 
 `render` turns a hospital's eICU-schema tables into FHIR R4 resources (Patient, Encounter,
-Observation), so some simulated hospitals expose FHIR instead of eICU tables while ground
+Observation, Condition), so some simulated hospitals expose FHIR instead of eICU tables while ground
 truth is kept. `to_omop` ingests FHIR into the OMOP subset, following the HL7 FHIR-to-OMOP
 (Vulcan) guidance used here:
   - only Observations with status final/amended/corrected are mapped;
@@ -9,12 +9,15 @@ truth is kept. `to_omop` ingests FHIR into the OMOP subset, following the HL7 FH
   - valueQuantity UCUM codes drive unit normalisation;
   - an Encounter with `partOf` is an ICU stay (visit_detail), otherwise a hospital stay;
   - a Patient's US Core race and ethnicity extensions give race_concept_id and ethnicity_concept_id
-    from their OMB categories, and race_source_value from the race extension's text.
+    from their OMB categories, and race_source_value from the race extension's text;
+  - a Condition starts at its onset, or when it was recorded if that is all it has. Only confirmed ones are
+    mapped, by their ICD codes, and a Condition without an ICU Encounter belongs to no ICU stay.
 """
 from __future__ import annotations
 
 import json
 import pathlib
+import re
 
 import numpy as np
 import pandas as pd
@@ -22,12 +25,14 @@ import pandas as pd
 from .. import vocab as V
 from ..omop import person_id
 from .eicu import EICU_ETHNICITY, EICU_RACE, GENDER, IMPLICIT_VITAL_UNITS, OMOP_TYPE_EHR, VITAL_APERIODIC, \
-    VITAL_PERIODIC, _age_years, normalize_values, stay_times
+    VITAL_PERIODIC, _age_years, conditions, normalize_values, stay_times
 
 LOINC = "http://loinc.org"
 UCUM = "http://unitsofmeasure.org"
 US_CORE = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-"
 OMB = "urn:oid:2.16.840.1.113883.6.238"  # CDC Race & Ethnicity: the code system of US Core's OMB categories
+ICD9, ICD10 = "http://hl7.org/fhir/sid/icd-9-cm", "http://hl7.org/fhir/sid/icd-10-cm"
+TERMINOLOGY = "http://terminology.hl7.org/CodeSystem/"
 LOCAL_SYSTEM = "http://hospital.example.org/lab-codes"
 EICU_TO_UCUM = {"mg/dL": "mg/dL", "mmol/L": "mmol/L", "K/mcL": "10*3/uL", "g/dL": "g/dL", "%": "%",
                 "umol/L": "umol/L", "g/L": "g/L"}
@@ -115,7 +120,13 @@ def render(tables: dict[str, pd.DataFrame], stcm: pd.DataFrame, local_codes: boo
         obs.append(bad)
     for i, o in enumerate(obs):
         o["id"] = f"obs-{hid}-{i}"
-    return {"Patient": list(patients.values()), "Encounter": encounters, "Observation": obs}
+    out = {"Patient": list(patients.values()), "Encounter": encounters, "Observation": obs}
+    if "diagnosis" in tables:
+        d = tables["diagnosis"][tables["diagnosis"].patientunitstayid.isin(times.index)]
+        when = d.patientunitstayid.map(admit_of) + pd.to_timedelta(d.diagnosisoffset, unit="min")
+        d = d.assign(when=when.dt.strftime("%Y-%m-%dT%H:%M:%S+00:00"), pid=d.patientunitstayid.map(pid_of))
+        out["Condition"] = [_condition(r, f"cond-{hid}-{i}") for i, r in enumerate(d.itertuples())]
+    return out
 
 
 def _observation(r, local_codes: bool) -> dict:
@@ -133,6 +144,21 @@ def _observation(r, local_codes: bool) -> dict:
         "encounter": {"reference": f"Encounter/icu-{r.patientunitstayid}"},
         "effectiveDateTime": r.when,
         "valueQuantity": {"value": float(r.value), "unit": r.ucum, "system": UCUM, "code": r.ucum},
+    }
+
+
+def _condition(r, rid: str) -> dict:
+    codes = [c.strip() for c in r.icd9code.split(",")] if isinstance(r.icd9code, str) else []
+    # eICU lists ICD-9 and ICD-10 codes together. Only ICD-10 ones start with a letter, apart from ICD-9's V and E.
+    coding = [{"system": ICD9 if re.match(r"\d|V|E\d{3}", c) else ICD10, "code": c} for c in codes if c]
+    return {
+        "resourceType": "Condition", "id": rid,
+        "verificationStatus": {"coding": [{"system": TERMINOLOGY + "condition-ver-status", "code": "confirmed"}]},
+        "category": [{"coding": [{"system": TERMINOLOGY + "condition-category", "code": "encounter-diagnosis"}]}],
+        "code": {**({"coding": coding} if coding else {}), "text": r.diagnosisstring},
+        "subject": {"reference": f"Patient/p{r.pid}"},
+        "encounter": {"reference": f"Encounter/icu-{r.patientunitstayid}"},
+        "recordedDate": r.when,
     }
 
 
@@ -175,7 +201,9 @@ def write_ndjson(resources: dict[str, list[dict]], outdir: str | pathlib.Path) -
 def read_ndjson(indir: str | pathlib.Path) -> dict[str, list[dict]]:
     indir = pathlib.Path(indir)
     out = {}
-    for rtype in ("Patient", "Encounter", "Observation"):
+    for rtype in ("Patient", "Encounter", "Observation", "Condition"):
+        if rtype == "Condition" and not (indir / "Condition.ndjson").exists():
+            continue  # a hospital may leave diagnoses out
         with open(indir / f"{rtype}.ndjson") as f:
             out[rtype] = [json.loads(line) for line in f if line.strip()]
     return out
@@ -269,5 +297,29 @@ def to_omop(resources: dict[str, list[dict]], vocab: V.Vocabulary, stcm: pd.Data
     })
     care_site = pd.DataFrame({"care_site_id": [care_site_id], "care_site_name": [f"hospital {care_site_id}"],
                               "care_site_source_value": [str(care_site_id)]})
-    return {"care_site": care_site, "person": person, "visit_occurrence": visit, "visit_detail": detail,
-            "measurement": measurement, "death": death}
+    frames = {"care_site": care_site, "person": person, "visit_occurrence": visit, "visit_detail": detail,
+              "measurement": measurement, "death": death}
+    if "Condition" in resources:
+        frames["condition_occurrence"] = _diagnoses(resources["Condition"], pid, visit_of, vocab)
+    return frames
+
+
+def _diagnoses(resources: list[dict], pid: dict[str, int], visit_of: dict[int, int],
+               vocab: V.Vocabulary) -> pd.DataFrame:
+    def status(condition):
+        coding = condition.get("verificationStatus", {}).get("coding") or [{}]
+        return coding[0].get("code", "confirmed")
+
+    found = [c for c in resources if status(c) == "confirmed"]
+    # A diagnosis linked to the hospital stay, or to nothing, isn't known to belong to one ICU stay.
+    stays = [ref.split("-")[-1] if ref.startswith("Encounter/icu-") else None
+             for ref in (c.get("encounter", {}).get("reference", "") for c in found)]
+    stays = pd.array([int(s) if s else None for s in stays], dtype="Int64")
+    return conditions(pd.DataFrame({
+        "codes": [", ".join(x["code"] for x in c["code"].get("coding", []) if x.get("system") in (ICD9, ICD10))
+                  for c in found],
+        "heading": [c["code"].get("text", "") for c in found],
+        "person_id": [pid[c["subject"]["reference"].split("/")[1]] for c in found],
+        "visit_occurrence_id": stays.map(lambda s: visit_of.get(s), na_action="ignore"), "visit_detail_id": stays,
+        "start": _dt([c.get("onsetDateTime") or c["recordedDate"] for c in found]),
+    }), vocab)

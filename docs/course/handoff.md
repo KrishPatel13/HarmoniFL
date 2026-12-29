@@ -49,10 +49,10 @@ Record the following when the team performs the physical rehearsal. Keep machine
 
 | Evidence | A | B | C |
 |---|---|---|---|
-| Operator-confirmed separate laptop and date | Pending | Pending | Pending |
-| Git revision, printed run ID, device | Pending | Pending | Pending |
+| Operator-confirmed separate laptop and date | Salman's MacBook, 27 December 2026 | Pending | Pending |
+| Git revision, printed run ID, device | `263458f`, `dcb57dc6b11f4b7aa7de52c38c7cda04`, CPU | Pending | Pending |
 | Expected local fits | 6 | 3 | 0 |
-| File and digest to check | first.json | second.json | scores.json |
+| File and digest to check | first.json `3c9d3b9185c6dc0d798274d20ae93d757db6ac82fdb83c24e7c8b70158ff52fd` | second.json | scores.json |
 
 Verify that all three receipts have the same run ID. In `scores.json`, compare `first_sha` and `second_sha` with the original senders' digests. Record each operator's confirmation separately. If anything differs, stop and check that the files came from the same run. Use a new directory to retry. Mere possession of a packet or a passing local test does not establish three-machine execution.
 
@@ -67,5 +67,21 @@ Three independent CPU processes ran on **one computer**. The sites used distinct
 | A for three, then B for three | 0.8160 | 0.0747 |
 
 The continued model had the lowest squared probability error and ranked patients better than the six-epoch control. The three-epoch checkpoint ranked patients best. This one fixture cannot establish a general improvement. Testing on additional independent networks, with matched optimization budgets and reversed orders, is a separate research step. The trial does not establish clinical validity.
+
+## Isolated three-account run on 29 December 2026
+
+All three roles ran on **one Linux cloud machine**, started by one operator (Claude, for Salman). This is a stand-in while B's file is pending. It is not Krish's or Hrutil's step, and it doesn't fill the table above. It also doesn't use A's file from the table: that file is on Salman's MacBook, which was offline.
+
+Each role had its own user account, its own clone from GitHub at `263458f` and its own Python 3.12 environment. A couldn't open B's or C's home folder, and C couldn't open A's or B's. Only the packets were copied across: `first.json` to B and C, `second.json` to C.
+
+| | A | B | C |
+|---|---|---|---|
+| Local fits | 6 | 3 | 0 |
+| Output | first.json | second.json | scores.json |
+| SHA-256 | `31529f8815ca6df2d4c0f4fbb84ab8b6442f9e58d9ea0bf379588778cff1cac2` | `2781f7296ecb89d49379dd7eb7cf4cd1df99cd1313001e2b215f10902c456503` | `4980272ef7f4e041d87502827684a76b81d10963d269675f82d67b8ff890c634` |
+
+All three receipts have run ID `7058c23dbc76485caa8d4df4608a9dfc`, and `scores.json` names both senders' digests. C refused `second.json` when given a wrong digest, then scored it with the right one. The scores equal the smoke test's to four decimals, as expected: the seeds are fixed, so this checks the handoff and adds no evidence about the model.
+
+A packet can't be recreated on another computer. Rerunning A's step on Linux with the MacBook's run ID gave a different digest, so B and C need the original `first.json`.
 
 Run `python -m pytest -q tests/test_handoff.py` with the development dependencies installed to check the continuation against an independent replay and exercise the refusal paths.

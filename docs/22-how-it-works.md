@@ -20,7 +20,7 @@ This guide explains the code. It does not give answers for the individual assess
 
 ## 1. Harmonise: every hospital onto the same codes and units
 
-**What it does.** Inside each hospital, it turns that hospital's own records into an OMOP CDM 5.4 database, one DuckDB file per hospital. eICU-layout tables go through `harmonifl.adapters.eicu.to_omop`; a hospital that sends FHIR R4 goes through `harmonifl.adapters.fhir.to_omop`; both fill the same tables. Each lab and vital becomes a `measurement` row with a LOINC concept, a value in one standard UCUM unit and a timestamp, and the name, value and unit as the hospital recorded them are kept beside it. A name the concept map doesn't know is kept with concept 0, not dropped. Nothing leaves the hospital at this step.
+**What it does.** Inside each hospital, it turns that hospital's own records into an OMOP CDM 5.4 database, one DuckDB file per hospital. eICU-layout tables go through `harmonifl.adapters.eicu.to_omop`; a hospital that sends FHIR R4 goes through `harmonifl.adapters.fhir.to_omop`; both fill the same tables. Each lab and vital becomes a `measurement` row with a LOINC concept, a value in one standard UCUM unit and a timestamp, and the name, value and unit as the hospital recorded them are kept beside it. A name the concept map doesn't know is kept with concept 0, not dropped. Diagnoses go into `condition_occurrence`, sorted into the 16 groups of `harmonifl.diagnoses`; only counts use them ([docs/06](06-harmonisation.md#diagnoses-16-broad-groups)). Nothing leaves the hospital at this step.
 
 **Why.** Every later step runs the same code at every hospital: the gate's checks, the cohort's features, the training. That only means something if creatinine is the same concept in the same unit everywhere. Once updates are masked by secure aggregation, nobody can see which hospital sent a bad one, so differences have to be removed before training, not found afterwards ([docs/06](06-harmonisation.md#why-it-matters)). Keeping the source values lets the gate measure how much was mapped, converted or assumed.
 
@@ -1089,15 +1089,15 @@ Ledger integrity: verified (20 entries).
 - 11 DP count releases (discrete Laplace, sensitivity 1, small cells suppressed); worst per-hospital total epsilon by basic composition: 0.20.
 
 ## Hospital policies in force
-- hospital 1: policy `8d1f85d23f33`
-- hospital 2: policy `9b7dd4c6b298`
-- hospital 3: policy `42a924329d9a`
-- hospital 4: policy `3323030dcd2a`
-- hospital 5: policy `5758d6c2059a`
-- hospital 6: policy `f19fd9755018`
+- hospital 1: policy `3ea48f15a179`
+- hospital 2: policy `6d9861aba3b2`
+- hospital 3: policy `21e532498421`
+- hospital 4: policy `f50daf523c85`
+- hospital 5: policy `d2bb7a997d79`
+- hospital 6: policy `46b49f0b3b70`
 
 ## Requests refused by hospital policy
-- hospital 3 refused cohort_size count (count_epsilon_budget): spent 0.1 + 0.1 > budget 0.15 · policy `42a924329d9a4677c977d602a5c67574ad9b592021f3e44021040498c737b7d3`
+- hospital 3 refused cohort_size count (count_epsilon_budget): spent 0.1 + 0.1 > budget 0.15 · policy `21e53249842185f1d78eb7e3a512497f0938d8643237468dfec5b5832c4f890b`
 --- end of the statement ---
 one epsilon edited, hashes left as they were:             verify() False
 the refusal removed, hashes left as they were:            verify() False
@@ -1116,7 +1116,7 @@ Ledger integrity: verified (12 entries).
 ## Model releases
 
 ## Hospital policies in force
-- hospital 1: policy `8d1f85d23f33`
+- hospital 1: policy `3ea48f15a179`
 
 ## Node releases
 - masked dq_reference vector: 1

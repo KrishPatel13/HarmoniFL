@@ -15,7 +15,8 @@ import subprocess
 import sys
 
 BLOCKED_SUFFIXES = (".csv", ".csv.gz", ".parquet", ".duckdb", ".ndjson", ".ndjson.gz", ".feather", ".pkl")
-EICU_MIMIC_TABLES = {"patient", "lab", "vitalperiodic", "vitalaperiodic", "admissions", "chartevents", "labevents"}
+EICU_MIMIC_TABLES = {"patient", "lab", "vitalperiodic", "vitalaperiodic", "diagnosis", "admissions", "chartevents",
+                     "labevents"}
 MAX_BYTES = 2_000_000
 ALLOWED_DIRS = ("harmonifl/mappings/",)  # code-to-concept maps are not patient data
 

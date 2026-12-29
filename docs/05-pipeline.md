@@ -24,8 +24,10 @@ The study team first asks how many eligible patients each hospital has. Each hos
 
 Each hospital reads its own source data in its native shape:
 
-- **eICU-CRD tables** (`hospital`, `patient`, `lab`, `vitalPeriodic`, `vitalAperiodic`), or
-- **HL7 FHIR R4 NDJSON** (Patient, Encounter, Observation), as an EHR's bulk export would produce.
+- **eICU-CRD tables** (`hospital`, `patient`, `lab`, `vitalPeriodic`, `vitalAperiodic`, and `diagnosis` if there is one), or
+- **HL7 FHIR R4 NDJSON** (Patient, Encounter, Observation, and Condition if there is one), as an EHR's bulk export would produce.
+
+Diagnoses are used only to count patients, never to train a model.
 
 In the synthetic network some hospitals are deliberately rendered as FHIR, one with local lab codes and some "entered-in-error" observations, so the federation has real format differences while ground truth is kept. Code: `harmonifl/adapters/`.
 

@@ -18,6 +18,7 @@ from dataclasses import replace
 from runpy import run_path
 
 from harmonifl import reworder
+from harmonifl.diagnoses import DIAGNOSES
 from harmonifl.intent import DEATH, ICU, ICU_DEATH, SEX, normalise, read, suggest
 from harmonifl.policy import Policy
 
@@ -25,9 +26,10 @@ _score = run_path(str(pathlib.Path(__file__).with_name("score_preview.py")))
 judge, parse_answer, proposed, read_questions = (
     _score[name] for name in ("judge", "parse_answer", "proposed", "read_questions"))
 
-ALONE = """You turn a question about intensive care patients into the least detailed table of counts that answers it.
+NAMES = [d.label for d in DIAGNOSES.values()]
+ALONE = f"""You turn a question about intensive care patients into the least detailed table of counts that answers it.
 
-The data can only show the number of adults whose first ICU stay lasted at least 24 hours. It knows each patient's age, sex, whether they died in hospital, and the length of the ICU stay. It has nothing else: no diagnoses, drugs, tests, procedures, dates, length of the hospital stay, admission details, insurance, ethnicity or marital status. It can't give averages, lists or single patients.
+The data can only show the number of adults whose first ICU stay lasted at least 24 hours. It knows each patient's age, sex, whether they died in hospital, the length of the ICU stay, and whether these diagnoses were recorded: {", ".join(NAMES)}. It has nothing else: no other or narrower diagnoses, causes of death, drugs, tests, procedures, dates, length of the hospital stay, admission details, insurance, ethnicity or marital status. It can't give averages, lists or single patients.
 
 Reply with one line and nothing else. Use these parts, joined with commas:
 total = one overall number, with no split
@@ -37,6 +39,8 @@ age N = split by age, with an edge at N. Use it for patients under N, or for ban
 age = split by age, when no width is given
 from N = only patients aged N or older
 stay N = only ICU stays of at least N hours
+with D = only patients with diagnosis D, such as "with stroke"
+D = split by whether diagnosis D was recorded. Use it to compare patients with and without it, or for the share who have it.
 ask = the data can't answer the question, or the question is unclear"""
 
 COPY = """You read questions about intensive care patients. Copy out what the question asks for, as JSON on one line. Don't calculate anything and don't answer the question.
@@ -58,7 +62,9 @@ EXAMPLES = [
     ("How many patients aged 65 or older died?", "from 65, died", copied(split=["death"], age=["65 or older"])),
     ("Do more men than women die in hospital?", "sex, died", copied(split=["sex", "death"])),
     ("How many patients are under 65, and how many are 65 or older?", "age 65", copied(age=["under 65", "65 or older"])),
-    ("How many patients had sepsis?", "ask", copied(other=["had sepsis"])),
+    ("How many patients had sepsis?", "with sepsis", copied(other=["had sepsis"])),
+    ("What share of the men have diabetes?", "sex, diabetes", copied(split=["sex"], other=["have diabetes"])),
+    ("How many patients had a brain tumour?", "ask", copied(other=["had a brain tumour"])),
     ("How many women are younger than 50?", "age 50, sex", copied(split=["sex"], age=["younger than 50"])),
     ("How many men under 40 are still alive?", "age 40, sex, died", copied(split=["sex", "death"], age=["under 40"])),
     ("What is the average age of the patients?", "ask", copied(count=False)),
@@ -72,7 +78,7 @@ EXAMPLES = [
 ]
 
 
-PART = r"\b(?:ask|total|sex|died|(?:from|stay) \d+|age(?: \d+)?)\b"
+PART = rf"\b(?:ask|total|sex|died|(?:from|stay) \d+|age(?: \d+)?|(?:with )?(?:{'|'.join(NAMES).lower()}))\b"
 HARMLESS = {"male", "males", "female", "females", "men", "women", "alive", "dead", "survived", "hours", "years"}
 
 

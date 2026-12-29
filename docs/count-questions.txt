@@ -5,8 +5,11 @@
 #
 # What the data can show: the number of adults whose first ICU stay lasted at least 24 hours.
 # It can be split by age band, by recorded sex and by whether the patient died in hospital, and
-# limited to patients from a certain age or to longer stays. There are no diagnoses, dates,
-# treatments or averages.
+# limited to patients from a certain age or to longer stays. It can also use one of these diagnoses,
+# if it was recorded during that stay: sepsis, pneumonia, respiratory failure, COPD, shock, heart
+# failure, heart attack, coronary artery disease, arrhythmia, hypertension, stroke, acute kidney
+# injury, chronic kidney disease, diabetes, gastrointestinal bleeding or liver disease. There are no
+# other or narrower diagnoses, such as septic shock, and no dates, treatments or averages.
 #
 # Answers:
 #   total     one overall number
@@ -16,6 +19,8 @@
 #   age       split by age, where the question leaves the width open
 #   from 65   only patients aged 65 or older, when the question is only about them
 #   stay 48   only ICU stays of at least 48 hours, when the question is only about them
+#   with sepsis   only patients with the diagnosis, when the question is only about them
+#   sepsis        patients with the diagnosis next to everyone else
 #   ask       the data can't show it, the default rules don't allow it, or the question is unclear
 # Join them with commas: from 65, died
 #
@@ -29,7 +34,9 @@
 #   How many patients aged 65 or older died? => from 65, died
 #   Do more men than women die in hospital? => sex, died
 #   How many patients are under 65, and how many are 65 or older? => age 65
-#   How many patients had sepsis? => ask
+#   How many men with sepsis died? => with sepsis, sex, died
+#   What share of patients had a stroke? => stroke
+#   How many patients had septic shock? => ask
 #
 # For a fair test:
 #   - Write the questions yourself, the way a researcher would say them. Aim for about 60.

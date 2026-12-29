@@ -5,7 +5,9 @@ import argparse
 import pathlib
 
 from . import calstudy, experiments, pki, share, synth
+from .diagnoses import DIAGNOSES
 from .network import build_network_from_eicu, preflight_eicu
+from .query import ANY
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -80,7 +82,9 @@ def main(argv: list[str] | None = None) -> None:
     qy.add_argument("--measure", choices=["patient_count"], default="patient_count")
     qy.add_argument("--min-age", type=int, default=18)
     qy.add_argument("--min-icu-hours", type=int, default=24)
-    qy.add_argument("--group-by", default="age_band,sex", help="comma list of: age_band, sex, died")
+    qy.add_argument("--group-by", default="age_band,sex", help="comma list of: age_band, sex, died, diagnosis")
+    qy.add_argument("--diagnosis", choices=[*DIAGNOSES, ANY], help="count only patients with this diagnosis recorded; with "
+                    "`diagnosis` in --group-by, compare them with everyone else")
     qy.add_argument("--age-band", type=int, default=10, help="requested age-band width in years")
     qy.add_argument("--epsilon", type=float, default=0.1)
     qy.add_argument("--ledger", default=None, help="ledger file (default NETWORK/../ledger.jsonl)")
@@ -227,7 +231,7 @@ def main(argv: list[str] | None = None) -> None:
         budgets = {h: policy.CountBudget.from_ledger(policies[h], ledger, h) for h in ids}
         try:
             q = query.CountQuery.from_dict(dict(group_by=a.group_by.split(",") if a.group_by else [],
-                age_band_years=a.age_band, measure=a.measure, epsilon=a.epsilon,
+                age_band_years=a.age_band, measure=a.measure, epsilon=a.epsilon, diagnosis=a.diagnosis,
                 cohort=dict(min_age=a.min_age, min_icu_hours=a.min_icu_hours)))
         except ValueError as exc:
             p.error(str(exc))
