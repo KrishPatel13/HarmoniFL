@@ -12,6 +12,8 @@ HarmoniFL is a standards-first, privacy-audited, hierarchical federated learning
 
 **Second study:** does hospital order matter? Reversing the order changed AUROC by 0.023 on average in 75 paired synthetic comparisons. See the [technical report](docs/course/report.md), [reproduction commands](docs/course/runbook.md), [slides](docs/course/HarmoniFL.pdf) and [issue index](docs/course/status.md).
 
+For the [three-laptop rehearsal](docs/course/handoff.md), one site trains a synthetic model, a second continues from its weights and a third assesses the frozen models. The recorded rehearsal used three processes on one computer.
+
 ## Why
 
 - One hospital rarely has enough patients to train a good model; on our synthetic network, hospitals training alone averaged 0.65 AUROC and the worst scored 0.49 (a coin flip).
