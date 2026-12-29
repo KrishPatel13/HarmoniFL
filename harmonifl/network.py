@@ -133,6 +133,22 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
     return infos
 
 
+def _memory_gib() -> float:
+    """This machine's physical memory. Windows has no `os.sysconf`."""
+    if os.name != "nt":
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    import ctypes
+
+    class Status(ctypes.Structure):  # MEMORYSTATUSEX
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                    *((name, ctypes.c_ulonglong) for name in ("total", "free", "page_total", "page_free",
+                                                              "virtual_total", "virtual_free", "extended_free"))]
+    status = Status(length=ctypes.sizeof(Status))
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+        raise ctypes.WinError()
+    return status.total / 2**30
+
+
 def preflight_eicu(eicu_dir: str | pathlib.Path, out: str | pathlib.Path, min_free_gib: float,
                    min_memory_gib: float) -> list[str]:
     """Problems that would stop `build_network_from_eicu` partway: a column it reads is missing, too little
@@ -156,7 +172,7 @@ def preflight_eicu(eicu_dir: str | pathlib.Path, out: str | pathlib.Path, min_fr
     free = shutil.disk_usage(disk).free / 2**30
     if free < min_free_gib:
         problems.append(f"{free:.1f} GiB free on the disk that will hold {out}; asked for {min_free_gib:g} GiB")
-    memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    memory = _memory_gib()
     if memory < min_memory_gib:
         problems.append(f"{memory:.1f} GiB of memory; asked for {min_memory_gib:g} GiB")
     return problems

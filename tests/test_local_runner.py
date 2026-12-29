@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
 
@@ -12,15 +13,24 @@ def test_seed_guard_and_cli(tmp_path):
     for name in ["hospital", "patient", "lab", "vitalPeriodic", "vitalAperiodic"]:
         (tmp_path / (name + ".csv.gz")).touch()
 
-    def run(n, out):
-        env = dict(os.environ, PATH=str(tmp_path) + os.pathsep + os.environ["PATH"], SEEDS=str(n))
+    def run(n, out, **extra):
+        env = dict(os.environ, **extra, PATH=str(tmp_path) + os.pathsep + os.environ["PATH"], SEEDS=str(n))
         return subprocess.run(["bash", script, tmp_path, out], env=env, text=True, capture_output=True)
 
     assert run(3, tmp_path / "invalid").returncode == 2
-    assert run(1, script.parent / "private").returncode != 0
+    inside = script.parent / "private"
+    try:
+        refused = run(1, inside)
+        assert refused.returncode == 1 and "inside the repository" in refused.stderr and not inside.exists()
+    finally:
+        shutil.rmtree(inside, ignore_errors=True)  # only the stub's output, if the guard ever fails
+    home = tmp_path / "home"
+    for folder in ("Desktop", "Documents"):
+        refused = run(1, home / folder / "eicu", HOME=str(home))
+        assert refused.returncode == 1 and "cloud-synced" in refused.stderr and not home.exists()
     for n in (1, 5):
         result = run(n, tmp_path / str(n))
         assert result.returncode == 0
         assert f"--seeds {n} --no-faults --no-audits" in result.stdout
-        assert f"calibration --out {tmp_path / str(n)} --seeds {n}" in result.stdout
+        assert f"calibration --out {(tmp_path / str(n)).as_posix()} --seeds {n}" in result.stdout
         assert "already done" in run(n, tmp_path / str(n)).stdout

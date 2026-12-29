@@ -121,7 +121,7 @@ def test_run_local_eicu_keeps_error_messages_private(tmp_path):
     done, calls = run(fail="harmonize-eicu")
     assert done.returncode == 1 and calls == ["preflight-eicu", "crosssite-check", "harmonize-eicu"]
     log = tmp_path / "private" / "logs" / "2-harmonize.log"
-    assert "Step 2-harmonize failed (duckdb.ConversionException)" in done.stderr and str(log) in done.stderr
+    assert "Step 2-harmonize failed (duckdb.ConversionException)" in done.stderr and log.as_posix() in done.stderr
     assert "SECRET" not in done.stdout + done.stderr and "SECRET-VALUE" in log.read_text()
 
 
