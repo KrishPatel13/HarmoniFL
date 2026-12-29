@@ -7,6 +7,7 @@ Design decisions worth explaining in the report:
 - Vital-sign columns carry implicit units (bpm, %, Celsius, mmHg). A site that silently records
   Fahrenheit cannot be caught by unit checks, only by plausibility checks in the DQ gate.
 - Unmapped lab names are kept with concept_id 0 so mapping coverage can be measured.
+- A diagnosis entry gets one row for each group in `diagnoses.py` it belongs to, or one row with concept_id 0.
 - eICU records race and ethnicity in one `ethnicity` field. Each value maps to the OMB category it names; the
   half it doesn't name (a Hispanic patient's race, everyone else's ethnicity) stays concept 0, unknown.
 """
@@ -18,12 +19,14 @@ import numpy as np
 import pandas as pd
 
 from .. import vocab as V
+from ..diagnoses import groups_of
 from ..omop import person_id
 
 VITAL_PERIODIC = ["heartrate", "respiration", "sao2", "temperature", "systemicsystolic",
                   "systemicdiastolic", "systemicmean"]
 VITAL_APERIODIC = ["noninvasivesystolic", "noninvasivediastolic", "noninvasivemean"]
 # Every column the real-data path (`harmonifl harmonize-eicu`) reads; `harmonifl preflight-eicu` checks them.
+# Only counts by diagnosis need `diagnosis`, so a hospital can leave that file out.
 COLUMNS = {
     "hospital": ["hospitalid", "region", "teachingstatus", "numbedscategory"],
     "patient": ["patientunitstayid", "patienthealthsystemstayid", "uniquepid", "hospitalid", "gender", "age",
@@ -32,7 +35,9 @@ COLUMNS = {
     "lab": ["patientunitstayid", "labresultoffset", "labname", "labresult", "labmeasurenamesystem"],
     "vitalPeriodic": ["patientunitstayid", "observationoffset", *VITAL_PERIODIC],
     "vitalAperiodic": ["patientunitstayid", "observationoffset", *VITAL_APERIODIC],
+    "diagnosis": ["patientunitstayid", "diagnosisoffset", "diagnosisstring", "icd9code"],
 }
+OPTIONAL = ("diagnosis",)
 IMPLICIT_VITAL_UNITS = {"heart_rate": "/min", "resp_rate": "/min", "spo2": "%", "temperature": "Cel",
                         "sbp": "mm[Hg]", "dbp": "mm[Hg]", "mbp": "mm[Hg]"}
 GENDER = {"Male": V.STANDARD["gender_male"][0], "Female": V.STANDARD["gender_female"][0]}
@@ -151,8 +156,34 @@ def to_omop(tables: dict[str, pd.DataFrame], vocab: V.Vocabulary, stcm: pd.DataF
     care_site = pd.DataFrame({"care_site_id": [int(hospital.hospitalid)],
                               "care_site_name": [f"hospital {int(hospital.hospitalid)}"],
                               "care_site_source_value": [str(hospital.hospitalid)]})
-    return {"care_site": care_site, "person": person, "visit_occurrence": visit, "visit_detail": detail,
-            "measurement": measurement, "death": death}
+    frames = {"care_site": care_site, "person": person, "visit_occurrence": visit, "visit_detail": detail,
+              "measurement": measurement, "death": death}
+    if "diagnosis" in tables:
+        frames["condition_occurrence"] = _diagnoses(tables["diagnosis"], times, vocab)
+    return frames
+
+
+def conditions(entries: pd.DataFrame, vocab: V.Vocabulary) -> pd.DataFrame:
+    """OMOP rows for diagnosis entries: one for each group an entry belongs to, or one with concept_id 0."""
+    known = entries[["codes", "heading"]].drop_duplicates()
+    known["group"] = [groups_of(codes, heading) or ("",) for codes, heading in known.itertuples(index=False)]
+    rows = entries.merge(known.explode("group"), on=["codes", "heading"])
+    return pd.DataFrame({
+        "condition_occurrence_id": np.arange(len(rows)) + 1, "person_id": rows.person_id,
+        "condition_concept_id": [vocab.diagnosis_id(g) if g else 0 for g in rows.group],
+        "condition_start_date": rows.start.dt.date, "condition_start_datetime": rows.start,
+        "condition_type_concept_id": OMOP_TYPE_EHR, "visit_occurrence_id": rows.visit_occurrence_id,
+        "visit_detail_id": rows.visit_detail_id, "condition_source_value": rows.heading,
+    })
+
+
+def _diagnoses(diagnosis: pd.DataFrame, times: pd.DataFrame, vocab: V.Vocabulary) -> pd.DataFrame:
+    d = diagnosis.merge(times[["patientunitstayid", "person_id", "hss", "unit_admit"]], on="patientunitstayid")
+    return conditions(pd.DataFrame({
+        "codes": d.icd9code.fillna("").astype(str), "heading": d.diagnosisstring.fillna("").astype(str),
+        "person_id": d.person_id, "visit_occurrence_id": d.hss, "visit_detail_id": d.patientunitstayid,
+        "start": d.unit_admit + pd.to_timedelta(d.diagnosisoffset, unit="min"),
+    }), vocab)
 
 
 def _labs(lab: pd.DataFrame, times: pd.DataFrame, stcm: pd.DataFrame) -> pd.DataFrame:

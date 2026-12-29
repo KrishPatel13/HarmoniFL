@@ -1,0 +1,72 @@
+# Written by an AI assistant while teaching the preview about diagnoses. For building only: a score on this list is not
+# a result. Most use words the rules in harmonifl/intent.py don't know. The format is explained in ../count-questions.txt.
+
+# The data can answer these
+How many folks with sepsis passed away? => with sepsis, died
+How many ladies had a stroke? => with stroke, sex
+What fraction of diabetics made it out alive? => with diabetes, died
+How many gents over 70 have COPD? => with COPD, from 71, sex
+What portion of patients had pneumonia? => pneumonia
+What is the fatality rate among patients with shock? => with shock, died
+What is the case fatality of heart failure? => with heart failure, died
+How often was hypertension recorded in women? => sex, hypertension
+How many AKI patients pulled through? => with acute kidney injury, died
+Chart the patients with liver disease by sex => with liver disease, sex
+Give me the age profile of stroke patients => with stroke, age
+Are men with sepsis worse off than women with sepsis? => with sepsis, sex, died
+Is mortality higher with pneumonia than without? => died, pneumonia
+Do patients with diabetes have lower survival than patients without? => died, diabetes
+How many septic patients lived? => with sepsis, died
+How many individuals with heart failure are in their eighties? => with heart failure, from 80, age 90
+What was the lethality in septic men? => with sepsis, sex, died
+How many of the deceased had a GI bleed? => with gastrointestinal bleeding, died
+What percentage of the deceased had a GI bleed? => died, gastrointestinal bleeding
+Tally the heart attack patients who are under 50 => with heart attack, age 50
+How many folks without diabetes survived? => died, diabetes
+Did arrhythmia patients die more often than the others? => died, arrhythmia
+What is the death toll among CKD patients over 65? => with chronic kidney disease, from 66, died
+How many males had respiratory failure and passed away? => with respiratory failure, sex, died
+Compare how men and women with COPD fared => with COPD, sex, died
+Show sepsis cases in 10-year age steps => with sepsis, age 10
+How many patients with coronary artery disease perished? => with coronary artery disease, died
+How many subjects had high blood pressure? => with hypertension
+What is the sex split among diabetics? => with diabetes, sex
+How many people over 80 had an MI and lived? => with heart attack, from 81, died
+What proportion of ladies have diabetes? => sex, diabetes
+How many sepsis victims were under 40? => with sepsis, age 40
+
+# These name one of the diagnoses, but also need something else
+How many folks had severe sepsis? => ask
+How many patients were admitted with a stroke? => ask
+How many patients passed away due to pneumonia? => ask
+How many people have a history of heart failure? => ask
+How many patients with type 1 diabetes passed away? => ask
+How many ladies were treated for hypertension? => ask
+How many patients with sepsis got antibiotics? => ask
+How many stroke patients went home? => ask
+How many patients with sepsis were on a ventilator? => ask
+How many patients with pneumonia and flu passed away? => ask
+How many patients had diabetes or were obese? => ask
+How many smokers had COPD? => ask
+How many patients had chest pain and a heart attack? => ask
+How many patients developed acute kidney injury? => ask
+How many patients with heart failure had a low ejection fraction? => ask
+How many diabetics had a foot ulcer? => ask
+How many patients had a haemorrhagic stroke? => ask
+How many patients had cardiogenic shock? => ask
+How many patients had stage 3 chronic kidney disease? => ask
+How many patients with COPD were readmitted? => ask
+How many patients were in the stroke unit? => ask
+How many patients take diabetes medication? => ask
+How many patients had a pneumonia vaccine? => ask
+How many patients recovered from sepsis? => ask
+What is the average age of patients with sepsis? => ask
+Which treatments work best for shock? => ask
+What are the risk factors for stroke? => ask
+How many patients with sepsis have high lactate? => ask
+How many old patients with pneumonia died? => ask
+How many patients with heart failure but no diabetes died? => ask
+How many patients had both sepsis and shock? => ask
+How many patients had kidney disease? => ask
+How many patients had a mini-stroke? => ask
+How many patients with sepsis died within a month? => ask

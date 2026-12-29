@@ -90,7 +90,7 @@ Run `policy show` on `1.json` again: the hash has changed. Set `"min_cell": 0` i
 harmonifl query --network runs/net/network --group-by age_band,sex --age-band 10 --epsilon 0.1
 ```
 
-Each hospital counts its own patients by sex and by 10-year age band, or its own minimum width if that is wider. It adds discrete Laplace noise (a whole number) to every cell, drops cells that come out below its `min_cell` of 11 and charges ε = 0.1 to its budget. The CLI accepts `--measure patient_count`, `--min-age` and `--min-icu-hours`. To request only a total, set `--group-by ""`. Minimum age and length of stay apply to each patient's first ICU stay. Unknown measures, duplicate dimensions and unsupported filters are rejected. In the HTTP API the same definition goes inside `query` at `POST /v1/count`.
+Each hospital counts its own patients by sex and by 10-year age band, or its own minimum width if that is wider. It adds discrete Laplace noise (a whole number) to every cell, drops cells that come out below its `min_cell` of 11 and charges ε = 0.1 to its budget. The CLI accepts `--measure patient_count`, `--min-age`, `--min-icu-hours` and `--diagnosis` ([docs/18](18-policy-and-query.md#counts-by-diagnosis)). To request only a total, set `--group-by ""`. Minimum age and length of stay apply to each patient's first ICU stay. Unknown measures, duplicate dimensions and unsupported filters are rejected. In the HTTP API the same definition goes inside `query` at `POST /v1/count`.
 
 ```json
 {"query":{"measure":"patient_count","cohort":{"min_age":65,"min_icu_hours":48},"group_by":["age_band","died"],"age_band_years":10,"epsilon":0.1}}

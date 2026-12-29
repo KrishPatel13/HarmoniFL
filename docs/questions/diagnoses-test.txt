@@ -1,0 +1,65 @@
+# For testing the preview: 44 questions about a diagnosis that the data can answer and 16 it can't.
+# A script drew at random what each question asks, about which diagnosis, who asks it and in what style. An AI
+# assistant that had helped build the preview then worded them, without trying them out. Committed before they were scored.
+# The format is explained in ../count-questions.txt.
+
+So how many of our chronic kidney disease folks ended up in the ICU for at least five days? => with chronic kidney disease, stay 120
+AKI, women only: number of deaths please => with acute kidney injury, sex, died
+Could you please tell me whether diabetic patients under 70 have a lower death rate than the older ones? => with diabetes, age 70, died
+How many people who are 64 or older got an acute kidney injury? => with acute kidney injury, from 64
+Of everyone aged 30 or younger, what fraction had respiratory failure? => age 31, respiratory failure
+Can you split the heart attack patients into five-year age groups for me? => with heart attack, age 5
+Please report the number of patients with chronic kidney disease whose ICU stay was at least 72 hours. => with chronic kidney disease, stay 72
+Please provide the mortality rate for patients with a recorded diagnosis of hypertension. => with hypertension, died
+I would be grateful for the age distribution of the patients who had respiratory failure. => with respiratory failure, age
+percentage of over 60s with heart attack => from 61, heart attack
+hypertension prevalence women ICU => sex, hypertension
+How many heart attack patients of 25 and up didn't make it? => with heart attack, from 25, died
+deaths in patients without hypertension => died, hypertension
+Liver disease patients by age, ten-year steps => with liver disease, age 10
+I am requesting the number of male patients who suffered respiratory failure. => with respiratory failure, sex
+What proportion of the ICU patients went into respiratory failure? => respiratory failure
+How are our hypertensive patients spread across the ages? => with hypertension, age
+Shock: n men, n women => with shock, sex
+Would you kindly compare the deaths among patients who have coronary artery disease with those among patients who don't? => died, coronary artery disease
+% of men with pneumonia => sex, pneumonia
+Could you please show me how many people had a heart attack in each 25-year age band? => with heart attack, age 25
+Kindly state what share of patients under 50 were in shock. => age 50, shock
+stroke survival rate icu => with stroke, died
+stroke rate men vs women => sex, stroke
+gastrointestinal bleeding men versus women percent => sex, gastrointestinal bleeding
+Share with diabetes, by sex => sex, diabetes
+Head count of patients with no pneumonia => pneumonia
+Please supply the death rate for diabetic patients aged 70 years or older. => with diabetes, from 70, died
+I would like to request the number of pneumonia patients per age group. => with pneumonia, age
+arrhythmia patients age breakdown => with arrhythmia, age
+And how many patients didn't have a heart attack? => heart attack
+Please indicate the percentage of patients below the age of 70 who have chronic kidney disease. => age 70, chronic kidney disease
+Please provide the case fatality rate for male patients with acute kidney injury. => with acute kidney injury, sex, died
+What ages are we looking at for chronic kidney disease? => with chronic kidney disease, age
+Please confirm the number of patients who did not go into shock. => shock
+Please report how many patients aged 33 or younger were diagnosed with an arrhythmia. => with arrhythmia, age 34
+Over 40s: what % had respiratory failure? => from 41, respiratory failure
+Could you tell me what percentage of the patients with a heart attack died, please? => with heart attack, died
+Please state the proportion of patients aged 40 or younger who had a myocardial infarction. => age 41, heart attack
+COPD by age group => with COPD, age
+Kindly provide a table of respiratory failure patients according to age. => with respiratory failure, age
+Pts without coronary artery disease - total? => coronary artery disease
+Strokes in over-75s, how many pts? => with stroke, from 76
+Could you please give me the number of deaths among patients with a heart attack and among all the others? => died, heart attack
+GI bleed pts over 70 with hospital stays longer than 10 days => ask
+sepsis over 70 winter admissions => ask
+men STEMI heart attack number => ask
+How many of the hypertensive ones had a systolic above 180? => ask
+Could you tell me how many diabetic patients over 70 also had dementia? => ask
+sepsis deaths on dialysis => ask
+How many COPD patients over 70 were on steroids? => ask
+deaths in patients brought in for heart attack => ask
+How many of the elderly ones with liver disease died? => ask
+How many under 50 already had heart failure when they came to us? => ask
+Of the heart failure patients who survived, how many went home? => ask
+Women killed by COPD: how many? => ask
+Could you please tell me how many episodes of acute kidney injury the men had in total? => ask
+average age of heart attack deaths => ask
+Men with shock and sepsis, number => ask
+Could you explain why men have heart attacks more often than women? => ask

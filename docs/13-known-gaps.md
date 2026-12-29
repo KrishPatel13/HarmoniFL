@@ -28,6 +28,8 @@ Be upfront about these in reports, meetings and the oral defence. Each links to 
 | Vitals have implicit units in eICU | A Fahrenheit site is caught only by plausibility checks |
 | Missing lab units are assumed from eICU's usual unit | Share is reported by the gate; plausibility catches wrong guesses |
 | Only an OMOP subset, local concept ids until Athena is loaded | No concept hierarchies yet |
+| No clinician has reviewed the 16 diagnosis groups | A group may hold a condition that a clinician would leave out, or miss one ([checks](results/diagnosis-groups.md)) |
+| Hospitals record diagnoses unevenly | A count by diagnosis misses patients whose diagnosis was never entered. The answer says so, and `--diagnosis any` shows how many patients have one at all |
 
 ## Data-quality gate ([doc](07-data-quality-gate.md))
 

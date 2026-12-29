@@ -83,7 +83,7 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
     stcm_names = load_source_to_concept_map(Vocabulary())
     labs = ", ".join("'" + x.replace("'", "''") + "'" for x in
                      stcm_names[stcm_names.source_vocabulary_id == "EICU_LAB"].source_code)
-    src = lambda name: f"read_csv('{eicu_dir / (name + '.csv.gz')}', header=true)"  # noqa: E731
+    src = lambda name, more="": f"read_csv('{eicu_dir / (name + '.csv.gz')}', header=true{more})"  # noqa: E731
     window = f"BETWEEN -1440 AND {max_offset_min}"
     hourly = ", ".join(f"median({c}) AS {c}" for c in eicu.VITAL_PERIODIC)
     queries = {
@@ -101,6 +101,9 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
                           f"{', '.join(eicu.VITAL_APERIODIC)} FROM {src('vitalAperiodic')} "
                           f"WHERE observationoffset {window}",
     }
+    if (eicu_dir / "diagnosis.csv.gz").exists():  # only counts by diagnosis need it, so it may be left out
+        as_text = ", types={'icd9code': 'VARCHAR'}"  # some codes look like numbers, and 038.90 isn't 38.9
+        queries["diagnosis"] = f"SELECT {', '.join(eicu.COLUMNS['diagnosis'])} FROM {src('diagnosis', as_text)}"
     for name, sql in queries.items():
         con.execute(f"COPY ({sql}) TO '{stage / (name + '.parquet')}' (FORMAT parquet)")
     sizes = con.execute(f"SELECT hospitalid, count(*) FROM '{stage / 'patient.parquet'}' GROUP BY 1").fetchall()
@@ -114,8 +117,10 @@ def build_network_from_eicu(eicu_dir: str | pathlib.Path, workdir: str | pathlib
         stays = f"(SELECT patientunitstayid FROM '{stage / 'patient.parquet'}' WHERE hospitalid = {hid})"
         tables = {"hospital": q(f"SELECT * FROM '{stage / 'hospital.parquet'}' WHERE hospitalid = {hid}"),
                   "patient": q(f"SELECT * FROM '{stage / 'patient.parquet'}' WHERE hospitalid = {hid}")}
-        for name in ("lab", "vitalAperiodic"):
-            tables[name] = q(f"SELECT * FROM '{stage / (name + '.parquet')}' WHERE patientunitstayid IN {stays}")
+        for name in ("lab", "vitalAperiodic", "diagnosis"):
+            if name in queries:
+                staged = stage / f"{name}.parquet"
+                tables[name] = q(f"SELECT * FROM '{staged}' WHERE patientunitstayid IN {stays}")
         tables["vitalPeriodic"] = q(f"SELECT patientunitstayid, observationoffset, {hourly} FROM "
                                     f"'{stage / 'vitalPeriodic.parquet'}' WHERE patientunitstayid IN {stays} GROUP BY 1, 2")
         for df in tables.values():
@@ -152,11 +157,14 @@ def _memory_gib() -> float:
 def preflight_eicu(eicu_dir: str | pathlib.Path, out: str | pathlib.Path, min_free_gib: float,
                    min_memory_gib: float) -> list[str]:
     """Problems that would stop `build_network_from_eicu` partway: a column it reads is missing, too little
-    free disk where OUT goes, too little memory. Reads only each table's header line, and the messages
-    name only expected columns and machine sizes, never a value from the files."""
+    free disk where OUT goes, too little memory. A file it can do without may be missing, but not broken.
+    Reads only each table's header line, and the messages name only expected columns and machine sizes,
+    never a value from the files."""
     problems = []
     for name, columns in eicu.COLUMNS.items():
         path = pathlib.Path(eicu_dir) / f"{name}.csv.gz"
+        if name in eicu.OPTIONAL and not path.exists():
+            continue
         try:
             with gzip.open(path, "rt", newline="") as f:
                 header = {c.strip().lower() for c in next(csv.reader(f))}

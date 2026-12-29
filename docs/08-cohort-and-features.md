@@ -17,6 +17,7 @@ Every hospital runs the same query on its own OMOP database (`harmonifl/cohort.p
 - `age`, `male`
 - For each of the 18 measurements, the mean, min and max over the first 24 hours after ICU admission (54 columns), using only values with a mapped unit
 - A `<measure>_missing` flag for each measurement not taken in that window (18 columns)
+- No diagnoses, because they can be coded after the outcome is known
 - The label: 1 if the patient died during the hospital admission that contains the ICU stay (or within a day of discharge), 0 otherwise
 
 ## Before training (`harmonifl/fl.py`)

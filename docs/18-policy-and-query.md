@@ -16,7 +16,7 @@ One JSON file per hospital, `NETWORK/policies/<hospital_id>.json`:
   "max_training_epsilon": null,
   "min_secagg_k": 3,
   "min_age_band_years": 5,
-  "allowed_outputs": ["dq_summary", "counts", "stats", "masked_updates", "model"]
+  "allowed_outputs": ["dq_summary", "counts", "diagnosis_counts", "stats", "masked_updates", "model"]
 }
 ```
 
@@ -29,7 +29,7 @@ One JSON file per hospital, `NETWORK/policies/<hospital_id>.json`:
 | `max_training_epsilon` | Largest per-run ε accepted (`null` = any). It is checked against the target ε the coordinator sends, not against the δ, noise multiplier or number of training requests that set the noise ([docs/13](13-known-gaps.md#privacy-doc)) | training |
 | `min_secagg_k` | Smallest secure-aggregation group this hospital joins | training, and every secure sum on a node |
 | `min_age_band_years` | Narrowest age band a query answer may use | query answers |
-| `allowed_outputs` | Which kinds of release are allowed | everything |
+| `allowed_outputs` | Which kinds of release are allowed. A count by diagnosis needs both `counts` and `diagnosis_counts` | everything |
 
 ```bash
 harmonifl policy init --network runs/net/network     # defaults for every hospital
@@ -46,7 +46,7 @@ Unknown fields and invalid values are rejected. The SHA-256 of the canonical JSO
 
 ## Query layer v0 (`harmonifl/query.py`)
 
-A researcher asks for a count of the cohort broken down by `age_band`, `sex` and/or `died`.
+A researcher asks for a count of the cohort broken down by `age_band`, `sex`, `died` and/or one [diagnosis](#counts-by-diagnosis).
 
 ```bash
 harmonifl query --network runs/net/network --group-by age_band,sex --age-band 10 --epsilon 0.1
@@ -68,6 +68,26 @@ The coordinator adds cells only between hospitals that answered at the same age-
 
 The last age band is open-ended and starts at 90, or at the last multiple of the band width before it (80 for 20-year bands). eICU records every age over 89 as 90, so later bands could only show noise.
 
+### Counts by diagnosis
+
+`--diagnosis` takes one of 16 [broad groups](06-harmonisation.md#diagnoses-16-broad-groups), such as `sepsis`, `heart_failure` or `diabetes`. It works in two ways:
+
+```bash
+# Only patients with sepsis: how many died?
+harmonifl query --network runs/net/network --diagnosis sepsis --group-by died
+
+# Patients with sepsis next to everyone else
+harmonifl query --network runs/net/network --diagnosis sepsis --group-by diagnosis,died
+```
+
+A diagnosis counts if it was recorded during the patient's first ICU stay. Each patient is still in at most one cell, so the noise and the privacy cost stay the same.
+
+- **"No sepsis recorded" doesn't mean no sepsis.** Hospitals differ in how much they record, and `diagnosis_warning` says so. `--diagnosis any --group-by diagnosis` shows how many patients have any diagnosis at all.
+- **One diagnosis for each query.** The groups overlap, so a table with several of them would count some patients more than once.
+- **Each hospital decides.** New policy files allow `diagnosis_counts`. Files written before it existed don't list it, so those hospitals refuse until they add it. A refusal costs no budget.
+- **A hospital without a policy file allows them**, as it does everything else, and so does one whose file leaves `allowed_outputs` out. The new default changes the SHA-256 of their policy, so their data steward has to approve each study again.
+- **A hospital without diagnosis data refuses** with `no_diagnoses`. Networks built before diagnoses were added have none, so build them again.
+
 ## How Topics 1 and 2 build on this
 
 - **Topic 1 (Krish, issue #15):** the query itself uses the requested detail or the policy minimum. The [count preview](count-preview.md) reads a researcher's question and proposes *the least detailed table that still answers it*, e.g. two age bands split at 65 to compare patients under 65 with everyone older. 10-year bands would not do, because 60-69 mixes the two groups. We scored it on [questions that other people wrote](results/count-preview.md).
@@ -75,4 +95,4 @@ The last age band is open-ended and starts at 90, or at the last multiple of the
 
 ## Tests
 
-`tests/test_policy_query.py`: validation and hashing, training refusals, the count budget surviving restarts, strictest-wins settings, suite filtering, policy-aware feasibility counts, age-band widening with suppression, the warnings on combined counts, and fresh noise for every query answer and feasibility count. `tests/test_query_contract.py`: the last age band and the limit behind `too_detailed`.
+`tests/test_policy_query.py`: validation and hashing, training refusals, the count budget surviving restarts, strictest-wins settings, suite filtering, policy-aware feasibility counts, age-band widening with suppression, the warnings on combined counts, and fresh noise for every query answer and feasibility count. `tests/test_query_contract.py`: the last age band and the limit behind `too_detailed`. `tests/test_diagnosis_counts.py`: counts by diagnosis against counts taken from the source tables in another way, and who may refuse them.
