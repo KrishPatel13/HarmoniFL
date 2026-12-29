@@ -49,10 +49,12 @@ Record the following when the team performs the physical rehearsal. Keep machine
 
 | Evidence | A | B | C |
 |---|---|---|---|
-| Operator-confirmed separate laptop and date | Salman's MacBook, 27 December 2026 | Pending | Pending |
-| Git revision, printed run ID, device | `263458f`, `dcb57dc6b11f4b7aa7de52c38c7cda04`, CPU | Pending | Pending |
+| Operator-confirmed separate laptop and date | Salman's MacBook, 27 December 2026 | Krish's laptop, reported 29 December 2026 | Pending |
+| Git revision, printed run ID, device | `263458f`, `dcb57dc6b11f4b7aa7de52c38c7cda04`, CPU | same revision and run ID, CUDA | Pending |
 | Expected local fits | 6 | 3 | 0 |
-| File and digest to check | first.json `3c9d3b9185c6dc0d798274d20ae93d757db6ac82fdb83c24e7c8b70158ff52fd` | second.json | scores.json |
+| File and digest to check | first.json `3c9d3b9185c6dc0d798274d20ae93d757db6ac82fdb83c24e7c8b70158ff52fd` | second.json `d923c5f716712fabf564c9d0e89f8ef9a4f3d78dfb9902d2d2999e685926eb46` | scores.json |
+
+B's laptop, revision and three fits are as Krish reported them. The received `second.json` was checked on 29 December: its digest matches the one he sent, and it names A's digest and run ID.
 
 Verify that all three receipts have the same run ID. In `scores.json`, compare `first_sha` and `second_sha` with the original senders' digests. Record each operator's confirmation separately. If anything differs, stop and check that the files came from the same run. Use a new directory to retry. Mere possession of a packet or a passing local test does not establish three-machine execution.
 
@@ -70,7 +72,7 @@ The continued model had the lowest squared probability error and ranked patients
 
 ## Isolated three-account run on 29 December 2026
 
-All three roles ran on **one Linux cloud machine**, started by one operator (Claude, for Salman). This is a stand-in while B's file is pending. It is not Krish's or Hrutil's step, and it doesn't fill the table above. It also doesn't use A's file from the table: that file is on Salman's MacBook, which was offline.
+All three roles ran on **one Linux cloud machine**, started by one operator (Claude, for Salman). This was a stand-in, run before B's file arrived. It is not Krish's or Hrutil's step, and it doesn't fill the table above. It also doesn't use A's file from the table: that file is on Salman's MacBook, which was offline.
 
 Each role had its own user account, its own clone from GitHub at `263458f` and its own Python 3.12 environment. A couldn't open B's or C's home folder, and C couldn't open A's or B's. Only the packets were copied across: `first.json` to B and C, `second.json` to C.
 
