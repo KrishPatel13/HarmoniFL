@@ -1,0 +1,66 @@
+# For testing the preview: 45 questions the data can answer and 15 it can't.
+# A script drew at random what each question asks, who asks it and in what style. An AI assistant that had helped
+# build the preview then worded them, without trying them out. Committed before they were scored.
+# The format is explained in ../count-questions.txt.
+
+survival rate for men in intensive care => sex, died
+Could you tell me how the men in your intensive care units are distributed by age? => age, sex
+Please provide the number of female patients who did not survive their hospital stay. => sex, died
+How many patients occupied an intensive care bed for more than three days? => stay 72
+Women 50+, headcount please => from 50, sex
+I would like a breakdown of our ICU patients in ten-year age bands, please. => age 10
+So what does the age mix of our patients look like? => age
+Mortality for ICU stays of 5+ days? => stay 120, died
+Of the guys over 45, how many made it out of hospital alive? => from 46, sex, died
+What proportion of the patients who died were aged 70 or older? => age 70, died
+number of survivors by age group => age, died
+What's the count of people whose ICU stay ran past three days? => stay 72
+Please supply the number of patients over the age of 45 who were discharged alive. => from 46, died
+Among the patients who survived, what percentage were at least 70 years old? => age 70, died
+How many patients needed intensive care for a week or longer? => stay 168
+How many of the women came through it alive? => sex, died
+deaths among male ICU patients => sex, died
+Could you confirm the total number of patients included in the dataset? => total
+share of surviving women aged 60 or over => age 60, sex, died
+How many patients in their seventies and eighties were still alive at discharge? => from 70, age 90, died
+% of patients 50 and up? => age 50
+What are the odds of dying if you're over 30 and end up in intensive care? => from 31, died
+How many people over 30 have you had in intensive care? => from 31
+Deaths by age group and sex, men and women separately => age, sex, died
+deaths patients 85 and older => from 85, died
+male survivors total => sex, died
+Can you tell me how many male patients aged 55 or above died in our care? => from 55, sex, died
+What is the male-to-female ratio among the patients? => sex
+Age profile of female patients => age, sex
+Kindly report the survival rate among patients older than 29. => from 30, died
+For patients aged 45 and over, how many men and how many women were discharged alive? => from 45, sex, died
+survivors aged 20-34 by gender => from 20, age 35, sex, died
+How many subjects had an ICU length of stay of at least 72 hours? => stay 72
+Could you show me the age distribution of the cohort? => age
+Survivors under 65 vs 65 and over => age 65, died
+survival chances age 40 and above => from 40, died
+How old are these patients, roughly, if you group them? => age
+Please state how many female patients were younger than 30 and how many were not. => age 30, sex
+total patients discharged alive => died
+Please advise whether deaths outnumber survivors among patients over 70. => from 71, died
+Men under 85: how many? => age 85, sex
+survival men 75 or younger => age 76, sex, died
+Do we get more men or more women in here? => sex
+ages of male ICU patients => age, sex
+I request the number of men and of women who were below 73 years of age. => age 73, sex
+
+Please provide the median age of patients under 50. => ask
+How many patients under 50 had low blood pressure on arrival? => ask
+How many patients over 70 were admitted with a stroke? => ask
+How many of the survivors had to return to intensive care? => ask
+What about the very elderly, well past 70, how many of them died? => ask
+What happened to the patient in bed 12? => ask
+I request the number of patients who were given opioids. => ask
+How many men were admitted during the winter months? => ask
+men in hospital longer than 2 weeks => ask
+Did the overweight ones die more often? => ask
+How many of the patients who survived were transferred to a rehabilitation centre? => ask
+male ICU patients Toronto => ask
+How many men died while still in the intensive care unit? => ask
+Please explain why the number of deaths is so high. => ask
+How many women were put on a ventilator? => ask

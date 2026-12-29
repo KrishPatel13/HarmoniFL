@@ -1,0 +1,280 @@
+# For testing the preview: 138 published papers about intensive care whose title is a question.
+# From PubMed on December 28, 2026. README.md in this folder explains the search. The number above each title is its PubMed ID.
+# An AI assistant wrote the answers before the titles were scored. The data can answer one of them.
+
+# 1497402, 1992
+Mortality in intensive care patients with respiratory disease. Is age important? => ask
+# 1614665, 1992
+Intensive care for the elderly: should the gates remain open? => ask
+# 2358623, 1990
+Are elderly people less responsive to intensive care? => ask
+# 7743432, 1995
+Aminophylline use in the critically ill: an old ally or new foe? => ask
+# 8697765, 1995
+Age-based limitation for ICU care: is it ethical? => ask
+# 8969002, 1996
+Analgesics prescribed and administered to intensive care cardiac surgery patients: does patient age make a difference? => ask
+# 8989183, 1997
+Does age influence circulating adhesion molecules in the critically ill? => ask
+# 9771155, 1998
+Are critically ill older patients treated differently than similarly ill younger patients? => ask
+# 10579247, 1999
+Outcomes of critically ill elderly patients: is high-dependency care for geriatric patients worthwhile? => ask
+# 11183209, 2000
+Does managed care more efficiently allocate resources to older patients in critical care settings? => ask
+# 11588474, 2001
+Outcome prediction models for very elderly critically ill patients: a pathway to more compassionate care? => ask
+# 11964582, 2002
+Does the advent of (new) low tidal volumes bring the (old) sigh back to the intensive care unit? => ask
+# 12847407, 2003
+A gender bias in the allocation of intensive care unit resources? => ask
+# 12883288, 2003
+What does it mean to be critically ill and elderly? => ask
+# 14628958, 2003
+Renal replacement therapy for acute renal failure on the intensive care unit: coming of age? => ask
+# 14758188, 2004
+Efficacy of blood transfusion in the critically ill: does age of blood make a difference? => ask
+# 15025421, 2003
+Renal replacement therapy for acute renal failure on the ICU: coming of age? => ask
+# 15699857, 2005
+Critical illness polyneuropathy: a new (or old?) reason for weaning failure => ask
+# 16195906, 2005
+Oral nystatin as antifungal prophylaxis in critically ill patients: an old SDD tool to be renewed? => ask
+# 16764153, 2006
+Caring for pregnant and postnatal women in intensive care: what do we know? => ask
+# 17103344, 2006
+Impact of clinical practice guidelines on priorisation for intensive care beds allocation in high-risk acute coronary syndrome patients: does age play a role? => ask
+# 17347508, 2007
+Should age limit admission to the intensive care unit? => ask
+# 17404703, 2007
+Should elderly patients be admitted to the intensive care unit? => ask
+# 17430310, 2007
+Intensive care in the very old: are we prepared? => ask
+# 18929342, 2008
+Memories following physical trauma in patients treated in the ICU: does gender and head injury make a difference? => ask
+# 19118908, 2009
+Old patients in intensive care unit (ICU): what decisions to make? => ask
+# 19678943, 2009
+Blood transfusion in the critically ill: does storage age matter? => ask
+# 19687634, 2009
+Bending gender rules for septic patients: are host responses positioned equally for all critically ill patients? => ask
+# 19838448, 2009
+Sudden death of a young ICU doctor by injection with the muscle relaxant, rocuronium bromide. Committed suicide or sound alike medication error? => ask
+# 20023472, 2010
+Should the oldest-old be admitted to the intensive care unit and receive advanced life-supporting care? => ask
+# 20981259, 2010
+Does gender impact intensity of care provided to older medical intensive care unit patients? => ask
+# 21071528, 2011
+Do elderly patients fare well in the ICU? => ask
+# 21371344, 2011
+Octogenarians in the ICU: are you ever too old? => ask
+# 21521957, 2011
+Use of protocols in older intensive care unit patients: is standardization appropriate? => ask
+# 21613842, 2011
+Whose (quality of) life is it anyway? Measurement issues of health-related quality of life in critically ill older adults => ask
+# 21670372, 2011
+Inappropriate medications in elderly ICU survivors: where to intervene? => ask
+# 22107108, 2011
+Measuring family satisfaction with care and quality of dying in the intensive care unit: does patient age matter? => ask
+# 22343861, 2012
+Another potential therapeutic agent for the management of critically ill patients with sepsis syndrome: same old story, same old result?* => ask
+# 22694869, 2012
+Noninvasive mechanical ventilation for very old patients with limitations of care: is the ICU the most appropriate setting? => ask
+# 22694926, 2012
+Does gender influence outcomes in critically ill patients? => sex, died
+# 22948390, 2012
+Do clinical guidelines improve management of sepsis in critically ill elderly patients? A before-and-after study of the implementation of a sepsis protocol => ask
+# 23016991, 2012
+Do elderly intensive care unit patients receive less intensive care treatment and have higher mortality? => ask
+# 23164769, 2012
+Critical care in the age of the duty hour regulations: circadian-based scheduling, standardized handoffs, and the flipped classroom? => ask
+# 23203950, 2012
+Is there gender bias in critical care? => ask
+# 23373851, 2013
+What is the importance of age on treatment of the elderly in the intensive care unit? => ask
+# 23710044, 2013
+Prolonged intensive care treatment of octogenarians after cardiac surgery: a reasonable economic burden? => ask
+# 23745653, 2013
+Intensive care units and the oldest-old: are we doing good, too little, or too much? => ask
+# 24072740, 2014
+Elderly persons with ICU-acquired weakness: the potential role for β-hydroxy-β-methylbutyrate (HMB) supplementation? => ask
+# 24534967, 2014
+Is elderly ICU patient more prone to pneumonia?* => ask
+# 24652873, 2015
+Measuring functional recovery in older patients discharged from intensive care units: is advanced technology an option? => ask
+# 24946884, 2014
+Critical care nursing and older people - is there an issue? => ask
+# 25538408, 2014
+Critical care of elderly in India: Coming of age? => ask
+# 25653149, 2015
+Rage, rage against the dying of the light? Intensive care for the very elderly => ask
+# 25673432, 2014
+Considering age when making treatment decisions in the ICU: too little, too much, or just right? => ask
+# 25901550, 2015
+The Very Elderly Admitted to ICU: A Quality Finish? => ask
+# 26079227, 2015
+Very Elderly Patients in the ICU: Should There Be a Line in the Sand? => ask
+# 26619758, 2016
+Who Am I to Decide Whether This Person Is to Die Today? Physicians' Life-or-Death Decisions for Elderly Critically Ill Patients at the Emergency Department-ICU Interface: A Qualitative Study => ask
+# 26639789, 2016
+Hospital mortality in postoperative critically ill patients older than 80 years. Can we predict it at an early stage? => ask
+# 26672927, 2016
+The Elderly Patient and the ICU: Where Are We Going, Where Should We Go? => ask
+# 26758531, 2016
+Are elderly patients' opinions sought before admission to an intensive care unit? Results of the ICE-CUB study => ask
+# 26958748, 2016
+How Long Does (S)He Have? Retrospective Analysis of Outcomes After Palliative Extubation in Elderly, Chronically Critically Ill Patients => ask
+# 26974446, 2016
+Elderly Patients in the ICU: Worth It or Not? => ask
+# 27002968, 2017
+Is frailty a prognostic factor for critically ill elderly patients? => ask
+# 27478965, 2016
+How does prior health status (age, comorbidities and frailty) determine critical illness and outcome? => ask
+# 27726558, 2002
+Should older people be admitted to intensive care? => ask
+# 28035864, 2017
+Weakness in the Critically Ill: "Captain of the Men of Death" or Sign of Disease Severity? => ask
+# 28358182, 2017
+Intensive care in the very old: how gently should we go into that good night? => ask
+# 28382250, 2017
+What's New in Critical Illness and Injury Science? The role of a cranial computed tomography scoring tool in the care of older trauma patients => ask
+# 28384141, 2017
+Admitting elderly patients to ICU: is it just about survival? => ask
+# 28558806, 2017
+A critical age: can we reliably measure frailty in critical care? => ask
+# 28682945, 2018
+Chronic Critical Illness and Persistent Inflammation: What can we Learn from the Elderly, Injured, Septic, and Malnourished? => ask
+# 28906362, 2017
+Are we ever too old?: Characteristics and outcome of octogenarians admitted to a medical intensive care unit => ask
+# 28973429, 2017
+Admitting Elderly Patients to the Intensive Care Unit-Is it the Right Decision? => ask
+# 29028703, 2017
+Sepsis in the Critically Ill-Does Gender Matter? => ask
+# 29075802, 2017
+Is this critically ill patient elderly or too old? => ask
+# 29154945, 2018
+Veno-arterial ECMO in critically ill patients: The age of maturity? => ask
+# 29268327, 2017
+Should age be a criterion for intensive care unit admission in cancer patients?-Still an issue of uncertainty => ask
+# 29268453, 2017
+Admitting an elderly patient with solid tumor in the intensive care unit: what do we have to look for? => ask
+# 29351143, 2018
+Nutrition in the ICU: new trends versus old-fashioned standard enteral feeding? => ask
+# 29356853, 2018
+Should this elderly patient be admitted to the ICU? => ask
+# 29474332, 2018
+One Score to Rule Them All? ICU Scoring at the Dawn of the Digital Age => ask
+# 29541789, 2018
+New blood for old? High quality evidence that fresh red blood cells confer no benefit for critically ill patients => ask
+# 29705407, 2018
+Does the clinical frailty score improve the accuracy of the SOFA score in predicting hospital mortality in elderly critically ill patients? A prospective observational study => ask
+# 29968014, 2018
+Predicting outcomes in very old ICU patients: time to focus on the past? => ask
+# 31182082, 2019
+Is antibacterial treatment intensity lower in elderly patients? A retrospective cohort study in a German surgical intensive care unit => ask
+# 31397059, 2019
+Post-intensive care unit respiratory failure in older patients: Can we predict intensive care unit discharge properly? => ask
+# 31514115, 2019
+Acute critically ill elderly patients: What about long term caregiver burden? => ask
+# 31695346, 2019
+Can Serum Nutritional Related Biomarkers Predict Mortality Of Critically Ill Older Patients With Acute Kidney Injury? => ask
+# 31723662, 2017
+Should Very Old Patients Be Admitted to the Intensive Care Units? => ask
+# 32075859, 2020
+Natural enemy or friend? Pneumonia in the very elderly critically ill patient => ask
+# 32123988, 2020
+Focus on the frail and elderly: who should have a trial of ICU treatment? => ask
+# 32517776, 2020
+Should we deny ICU admission to the elderly? Ethical considerations in times of COVID-19 => ask
+# 32650127, 2020
+Women in Anaesthesia and Intensive Care Medicine in France: Are we making any progress? => ask
+# 32697447, 2020
+Isolated rib cage fractures in the elderly: Do all patients belong to the intensive care unit? A retrospective nationwide analysis => ask
+# 32720413, 2021
+Economic crisis of rural patients insured with critical illness insurance: Do working-age patients have higher financial burden? => ask
+# 32868042, 2020
+Prognostication in older ICU patients: mission impossible? => ask
+# 33147243, 2020
+Are prognostic tools losing accuracy? Development and performance of a novel age-calibrated severity scoring system for critically ill patients => ask
+# 33437244, 2021
+What are the prognostic factors affecting 30-day mortality in geriatric patients with respiratory failure in the Intensive Care Unit? => ask
+# 33475909, 2021
+Insulin sensitivity in critically ill patients: are women more insulin resistant? => ask
+# 33757308, 2021
+Old Habits Die Hard: Do Stable Patients With Non-ST-Segment-Elevation Myocardial Infarction Need an Intensive Care Unit? => ask
+# 33848445, 2021
+Does a Speaker Gender Gap Exist in Symposia Presentations within the Critical Care Assembly at the American Thoracic Society Conference? => ask
+# 33915500, 2021
+Are dexmedetomidine and olanzapine suitable to control delirium in critically ill elderly patients? A retrospective cohort study => ask
+# 34316137, 2021
+Can We Predict Outcome In Critically Ill Elderly Patients? => ask
+# 34507597, 2021
+The management of multi-morbidity in elderly patients: Ready yet for precision medicine in intensive care? => ask
+# 34575397, 2021
+Do Women Have a Higher Mortality Risk Than Men following ICU Admission after Out-of-Hospital Cardiac Arrest? A Retrospective Cohort Analysis => ask
+# 34862100, 2022
+Editorial: Barriers to women rising in intensive care - Why is there still an issue? => ask
+# 35545741, 2022
+Is non-thyroidal illness syndrome (NTIS) a clinical predictor of COVID-19 mortality in critically ill oldest old patients? => ask
+# 35612440, 2022
+A Tale of Two ICUs: One for Women and One for Men? => ask
+# 35665876, 2023
+Does the age of packed red blood cells, donor sex or sex mismatch affect the sublingual microcirculation in critically ill intensive care unit patients? A secondary interpretation of a retrospective analysis => ask
+# 36103149, 2022
+Is donor-recipient sex associated with transfusion-related outcomes in critically ill patients? => ask
+# 36313134, 2021
+Does family support mediate the effect of anxiety and depression on maternal-fetal attachment in high-risk pregnant women admitted to the maternal-fetal intensive care unit? => ask
+# 36383085, 2022
+Do frail elderly people affect the nursing workload in intensive care units? => ask
+# 36736219, 2023
+How to deal with gender inequality among ICU clinicians? Uno, nessuno e centomila "issues" => ask
+# 37062350, 2023
+Outcomes in Patients Perceived as Receiving Excessive Care by ICU Physicians and Nurses: Differences Between Patients < 75 and ≥ 75 Years of Age? => ask
+# 37214116, 2023
+Prediction of Delirium in the Critically Ill Obstetric Patients: An Old Friend to the Rescue? => ask
+# 37260427, 2023
+The clinical frailty scale - does it predict outcome of the very-old in UK ICUs? => ask
+# 37589537, 2023
+Does Age Influence Circulating Adhesion Molecules in the Critically Ill?: Retraction => ask
+# 37681718, 2023
+Is a guideline required to predict the intensive care unit need of patients over 65 years of age during the pre-operative period? A comparison of the American Society of Anesthesiologists, lung ultrasound score, Charlson age-added comorbidity index, surgi => ask
+# 37740623, 2023
+Is diaphragm ultrasound better than rapid shallow breathing index for predicting weaning in critically ill elderly patients? => ask
+# 38071493, 2024
+Can admission Braden skin score predict delirium in older adults in the intensive care unit? Results from a multicenter study => ask
+# 38095518, 2024
+Sex-Based Differences in Receipt of ICU Care: Nuances in Understanding "Less Is Better?" => ask
+# 38462313, 2024
+Older adults in the ICU: Are we ready? => ask
+# 38890164, 2024
+Management of pregnant women in tertiary maternity hospitals in the Paris area referred to the intensive care unit for acute hypoxaemic respiratory failure related to SARS-CoV-2: which practices for which outcomes? => ask
+# 39261863, 2024
+Intensive care unit cardiac arrest among very elderly critically ill patients - is cardiopulmonary resuscitation justified? => ask
+# 39601504, 2024
+Why Are Men More Restrained in the Intensive Care Unit? => ask
+# 39911454, 2025
+Can invasive interventions be avoided with a holistic swallowing therapy program in older patients in intensive care units: percutaneous endoscopic gastrostomy tubes or oral intake? => ask
+# 40221229, 2025
+Excess risk or misestimated baseline? Reconsidering relative survival in the oldest ICU patients => ask
+# 40243863, 2025
+Gender equity in Critical Care Medicine. How much have we progressed? => ask
+# 41086662, 2025
+Rib Fracture Injury Guidelines for Patients Over the Age of 65: Should These Patients Routinely Be Admitted to the Intensive Care Unit? => ask
+# 41193248, 2025
+Admission of very old patients with respiratory infections to intensive care units: should we consider the sex in the decision-making process? => ask
+# 41787232, 2026
+Critical care of the very old, what needs to be done? => ask
+# 41975154, 2026
+Intensive care admissions in older adults: are we moving from ageism to ableism? => ask
+# 42184391, 2026
+Can a standardized blunt thoracic trauma score lead to lower length of stay and reduced intensive care unit admission for older patients? => ask
+# 42295666, 2026
+Admission to intensive care: a matter of shared decision-making in the very old? => ask
+# 42329248, 2026
+Negotiating complexity in spite of scarce evidence-how to care for older ICU patients? => ask
+# 42605959, 2026
+Too old for intensive care? Challenging age-based decisions in acute cardiology => ask
+# 43097894, 2026
+Intensive care unit versus ward admission in the elderly patient with one or more rib fractures: Are we too conservative? => ask
+# 43128978, 2026
+Is frailty associated with prolonged mechanical ventilation in critically ill older adults? A retrospective cohort study => ask

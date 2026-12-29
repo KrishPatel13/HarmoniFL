@@ -2,14 +2,14 @@
 
     python scripts/score_local_model.py docs/questions/build.txt MODEL_FOLDER --replies runs/replies.json
 
-The model is used in two ways. Alone, it writes the answer itself. With checks, it only copies out
+The model is used in three ways. Alone, it writes the answer itself. With checks, it only copies out
 what the question mentions: the rules in harmonifl/intent.py work out the table, and anything left
-unexplained leads to asking. Replies are saved and reused, so scoring again needs no model.
-Needs an NVIDIA GPU and `pip install transformers bitsandbytes`. The model is stored in 4 bits, so
-one with 4 billion parameters fits in 4 GB. No patient data is read.
+unexplained leads to asking. To reword, it puts a question the rules can't read into words they know,
+as `harmonifl preview --model` does. Replies are saved and reused, so scoring again needs no model.
+Needs an NVIDIA GPU and `pip install -e ".[model]"`. The model is stored in 4 bits, so one with
+4 billion parameters fits in 4 GB. No patient data is read.
 """
 import argparse
-import copy
 import json
 import pathlib
 import re
@@ -17,7 +17,8 @@ from collections import Counter
 from dataclasses import replace
 from runpy import run_path
 
-from harmonifl.intent import DEATH, ICU, ICU_DEATH, SEX, normalise, suggest
+from harmonifl import reworder
+from harmonifl.intent import DEATH, ICU, ICU_DEATH, SEX, normalise, read, suggest
 from harmonifl.policy import Policy
 
 _score = run_path(str(pathlib.Path(__file__).with_name("score_preview.py")))
@@ -108,42 +109,14 @@ def from_copy(question, reply, policy):
 
 
 def ask_model(folder, questions, batch):
-    """{"alone": [...], "copy": [...]}. Always takes the likeliest word, so a rerun gives the same replies.
-
-    The instructions and examples are the same for every question, so the model reads them once.
-    """
-    import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
-
-    tokenizer = AutoTokenizer.from_pretrained(folder)
-    small = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.bfloat16)
-    model = AutoModelForCausalLM.from_pretrained(
-        folder, dtype=torch.bfloat16, device_map={"": 0}, quantization_config=small,
-        use_kernels=False).eval()  # don't download extra compiled code
-    replies = {}
-    for mode, system, column, length in (("alone", ALONE, 1, 16), ("copy", COPY, 2, 110)):
-        messages = [{"role": "system", "content": system}]
-        for example in EXAMPLES:
-            messages += [{"role": "user", "content": example[0]}, {"role": "assistant", "content": example[column]}]
-        rows = [tokenizer(tokenizer.apply_chat_template(
-            [*messages, {"role": "user", "content": q}], tokenize=False, add_generation_prompt=True,
-            enable_thinking=False), add_special_tokens=False).input_ids for q in questions]
-        shared = next(i for i, column in enumerate(zip(*rows)) if len(set(column)) > 1)
-        replies[mode] = []
-        with torch.inference_mode():
-            read = model(torch.tensor([rows[0][:shared]], device="cuda"), logits_to_keep=1).past_key_values
-            for i in range(0, len(rows), batch):
-                part = rows[i:i + batch]
-                gaps = [max(map(len, part)) - len(row) for row in part]  # shorter questions get a gap the model skips
-                tokens = [row[:shared] + [tokenizer.pad_token_id] * gap + row[shared:] for row, gap in zip(part, gaps)]
-                seen = [[1] * shared + [0] * gap + [1] * (len(row) - shared) for row, gap in zip(part, gaps)]
-                cache = copy.deepcopy(read)
-                cache.batch_repeat_interleave(len(part))
-                out = model.generate(torch.tensor(tokens, device="cuda"), attention_mask=torch.tensor(seen, device="cuda"),
-                                     past_key_values=cache, max_new_tokens=length, do_sample=False,
-                                     temperature=None, top_p=None, top_k=None)
-                replies[mode] += tokenizer.batch_decode(out[:, len(tokens[0]):], skip_special_tokens=True)
-    return replies
+    """Replies for each way of using the model. It rewords one question at a time, as the preview does."""
+    model = reworder.ChatModel(folder)
+    replies = {name: model.replies(system, [(example[0], example[column]) for example in EXAMPLES], questions, length, batch)
+               for name, system, column, length in (("alone", ALONE, 1, 16), ("copy", COPY, 2, 110))}
+    reword = reworder.Reworder()
+    reword.model = model
+    reword.prepare([q for q in questions if read(q) is None])
+    return {**replies, "reword": reword.replies}
 
 
 def compare(questions, replies, policy):
@@ -153,6 +126,9 @@ def compare(questions, replies, policy):
     checked = [from_copy(q, r, policy) for (_, q, _), r in zip(questions, replies["copy"])]
     approaches = {"Rules": rules, "Model alone": alone, "Model with checks": checked,
                   "Rules, then model with checks": [a or b for a, b in zip(rules, checked)]}
+    if "reword" in replies:
+        reword = reworder.Reworder(replies=replies["reword"])
+        approaches["Rules, then rewording"] = [proposed(suggest(q, policy, reword=reword)) for _, q, _ in questions]
     can = sum(wanted is not None for _, _, wanted in questions)
     lines = [f"{len(questions)} questions: {can} the data can answer, {len(questions) - can} it can't", "",
              "| Approach | Right detail | Too much detail | Answer lost | Asked instead | Answered anyway |",

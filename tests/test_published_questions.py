@@ -4,6 +4,7 @@ from runpy import run_path
 
 import pytest
 
+from harmonifl import reworder
 from harmonifl.policy import Policy
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -29,10 +30,19 @@ def test_answers_follow_from_the_reference_query(where, wanted, why):
 def test_question_files_are_complete():
     score = run_path(str(ROOT / "scripts/score_preview.py"))
     sizes = {}
-    for name in ("build.txt", "test.txt"):
+    for name in ("build.txt", "test.txt", "practice.txt", "conditions-build.txt", "conditions-test.txt",
+                 "staff-test.txt", "papers-test.txt", "fresh-test.txt"):
         questions = score["read_questions"](ROOT / "docs/questions" / name, Policy())
         sizes[name] = len(questions), sum(wanted is not None for _, _, wanted in questions)
-    assert sizes == {"build.txt": (103, 43), "test.txt": (161, 14)}
+    assert sizes == {"build.txt": (103, 43), "test.txt": (161, 14), "practice.txt": (188, 88),
+                     "conditions-build.txt": (80, 0), "conditions-test.txt": (80, 0), "staff-test.txt": (501, 0),
+                     "papers-test.txt": (138, 1), "fresh-test.txt": (60, 45)}
+
+
+def test_staff_questions_need_more_than_age_sex_and_death():
+    count = "SELECT COUNT(DISTINCT patient.uniquepid) FROM patient WHERE patient."
+    assert not _draw["needs_more"](count + "gender = 'female' AND patient.age < 40.5")
+    assert _draw["needs_more"](count + "hospitaldischargetime IS NULL")  # still in hospital
 
 
 QUESTION = "How many women under 50 survived?"
@@ -62,3 +72,24 @@ def test_a_reply_that_is_not_an_answer_counts_as_asking():
     assert str(from_line("age", Policy())) == "age 10"  # the preview's own default width
     assert all(from_line(reply, Policy()) is None for reply in
                ("ask", "", "age 3", "The answer is 12", "ask, died", "age 58, diagnosis abscess"))
+
+
+def test_the_comparison_scores_the_rewording(monkeypatch):
+    class FakeModel:
+        def __init__(self, folder):
+            pass
+
+        def replies(self, system, examples, questions, length, batch=1):
+            if system == reworder.KIND:
+                return ["other" if "soldiers" in q else "patients" for q in questions]
+            return ["How many patients died?" if system == reworder.PROMPT else "died" for _ in questions]
+
+    monkeypatch.setattr(reworder, "ChatModel", FakeModel)
+    questions = ["How many patients died?", "How many folks died?", "How many soldiers died?"]
+    replies = _model["ask_model"]("folder", questions, 4)
+    assert list(replies["reword"]) == questions[1:]  # the rules read the first one
+    written = _model["parse_answer"]("died", Policy())
+    table = _model["compare"]([(1, questions[0], written), (2, questions[1], written), (3, questions[2], None)], replies, Policy())
+    assert "| Rules | 1 | 0 | 0 | 1 | 0 |" in table
+    assert "| Rules, then rewording | 2 | 0 | 0 | 0 | 0 |" in table
+    assert "| Model alone | 2 | 0 | 0 | 0 | 1 |" in table and "Model alone, line 3: How many soldiers died?" in table
