@@ -49,10 +49,10 @@ Record the following when the team performs the physical rehearsal. Keep machine
 
 | Evidence | A | B | C |
 |---|---|---|---|
-| Operator-confirmed separate laptop and date | Salman's MacBook, 27 December 2026 | Krish's laptop, reported 29 December 2026 | Pending |
-| Git revision, printed run ID, device | `263458f`, `dcb57dc6b11f4b7aa7de52c38c7cda04`, CPU | same revision and run ID, CUDA | Pending |
+| Operator-confirmed separate laptop and date | Salman's MacBook, 27 December 2026 | Krish's laptop, reported 29 December 2026 | Not a laptop: a cloud account, 31 December 2026 (below) |
+| Git revision, printed run ID, device | `263458f`, `dcb57dc6b11f4b7aa7de52c38c7cda04`, CPU | same revision and run ID, CUDA | same revision and run ID, CPU |
 | Expected local fits | 6 | 3 | 0 |
-| File and digest to check | first.json `3c9d3b9185c6dc0d798274d20ae93d757db6ac82fdb83c24e7c8b70158ff52fd` | second.json `d923c5f716712fabf564c9d0e89f8ef9a4f3d78dfb9902d2d2999e685926eb46` | scores.json |
+| File and digest to check | first.json `3c9d3b9185c6dc0d798274d20ae93d757db6ac82fdb83c24e7c8b70158ff52fd` | second.json `d923c5f716712fabf564c9d0e89f8ef9a4f3d78dfb9902d2d2999e685926eb46` | scores.json `2332fc242de1614e5903ba56ad5fda96384cb72edb53f75c3b111b8eea7ce09f` |
 
 B's laptop, revision and three fits are as Krish reported them. The received `second.json` was checked on 29 December: its digest matches the one he sent, and it names A's digest and run ID.
 
@@ -69,6 +69,18 @@ Three independent CPU processes ran on **one computer**. The sites used distinct
 | A for three, then B for three | 0.8160 | 0.0747 |
 
 The continued model had the lowest squared probability error and ranked patients better than the six-epoch control. The three-epoch checkpoint ranked patients best. This one fixture cannot establish a general improvement. Testing on additional independent networks, with matched optimization budgets and reversed orders, is a separate research step. The trial does not establish clinical validity.
+
+## Step C on A's and B's real files, 31 December 2026
+
+Claude ran this step for Salman while Hrutil was away. It used A's original `first.json` from Salman's MacBook and B's `second.json` from Krish's laptop, on a Linux cloud machine: a separate user account that couldn't open the other roles' folders, with its own clone at `263458f`. Both digests matched the senders', and the run made no training updates.
+
+| Frozen model | AUROC ↑ | Brier score ↓ |
+|---|---:|---:|
+| A for three epochs | 0.8421 | 0.1905 |
+| A for six epochs | 0.7824 | 0.1453 |
+| A for three, then B for three | 0.8160 | 0.0747 |
+
+The relay therefore crossed three computers, but only two were teammates' laptops. The three-laptop rehearsal is complete once Hrutil runs C on his own. The scores equal the smoke test's to four decimals because the seeds are fixed, so they add no evidence about the model.
 
 ## Isolated three-account run on 29 December 2026
 
