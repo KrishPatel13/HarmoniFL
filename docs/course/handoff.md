@@ -84,6 +84,18 @@ Three independent CPU processes ran on **one computer**. The sites used distinct
 
 The continued model had the lowest squared probability error and ranked patients better than the six-epoch control. The three-epoch checkpoint ranked patients best. This one fixture cannot establish a general improvement. Testing on additional independent networks, with matched optimization budgets and reversed orders, is a separate research step. The trial does not establish clinical validity.
 
+## Step C on A's and B's real files, 31 December 2026
+
+Claude ran this step for Salman while Hrutil was away. It used A's original `first.json` from Salman's MacBook and B's `second.json` from Krish's laptop, on a Linux cloud machine: a separate user account that couldn't open the other roles' folders, with its own clone at `263458f`. Both digests matched the senders', and the run made no training updates.
+
+| Frozen model | AUROC ↑ | Brier score ↓ |
+|---|---:|---:|
+| A for three epochs | 0.8421 | 0.1905 |
+| A for six epochs | 0.7824 | 0.1453 |
+| A for three, then B for three | 0.8160 | 0.0747 |
+
+The cloud output had SHA-256 `2332fc242de1614e5903ba56ad5fda96384cb72edb53f75c3b111b8eea7ce09f`. The laptop run in [column C](#evidence-to-keep) produced a different digest. The six published scores agree to four decimal places. Rounded values cannot establish byte equality or explain the difference. Check each file against its own receipt. Both evaluations reused the same synthetic test site and checkpoints, so they do not provide independent evidence about performance.
+
 ## Isolated three-account run on 29 December 2026
 
 All three roles ran on **one Linux cloud machine**, started by one operator (Claude, for Salman). This was a stand-in, run before B's file arrived. It is not Krish's or Hrutil's step, and it doesn't fill the table above. It also doesn't use A's file from the table: that file is on Salman's MacBook, which was offline.
